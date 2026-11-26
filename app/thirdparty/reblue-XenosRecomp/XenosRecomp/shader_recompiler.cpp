@@ -678,17 +678,16 @@ void ShaderRecompiler::recompile(const TextureFetchInstruction& instr, bool bicu
 #endif
 
 #ifdef RENUT_RECOMP
-    // Vertex shaders have no derivatives, so they always sample an explicit LOD (base level
-    // unless setTexLOD supplied one).
-    const bool explicitLod = instr.opcode == FetchOpcode::TextureFetch && (!isPixelShader || instr.useRegLod);
+    // Xenos LOD rules: when useCompLod is set in a pixel shader, hardware computes
+    // implicit derivatives and adds sampler_lod_bias + (useRegLod ? lod : 0) +
+    // instr.lodBias/16 (SampleBias). Otherwise LOD is explicit (SampleLevel).
+    const bool isTextureFetch = instr.opcode == FetchOpcode::TextureFetch;
+    const bool useCompLod = isPixelShader && instr.useCompLod;
+    const bool explicitLod = isTextureFetch && !useCompLod;
+    const bool biasedLod = isTextureFetch && useCompLod && (instr.useRegLod || instr.lodBias != 0);
     if (explicitLod)
         out += "Level";
-    // vivapinata-nx (2026-11-03): a fetch's own LOD bias, in 16ths, added to the computed LOD (xenia 8a64861). This game's ground
-    // layers (0F8483A3 and three more) ask for +2 on one texture; without it those stones were speckled with mips too sharp.
-    // The census shows no other case with a bias: no register LOD, no vertex shader, no other dimension.
-    const bool biasedLod = instr.opcode == FetchOpcode::TextureFetch && isPixelShader && !instr.useRegLod &&
-        instr.useCompLod && instr.lodBias != 0 && instr.dimension == TextureDimension::Texture2D;
-    if (biasedLod)
+    else if (biasedLod)
         out += "Bias";
 #endif
 
@@ -758,10 +757,18 @@ void ShaderRecompiler::recompile(const TextureFetchInstruction& instr, bool bicu
     }
 
 #ifdef RENUT_RECOMP
-    if (explicitLod)
-        out += instr.useRegLod ? ", lod" : ", 0.0";
-    if (biasedLod)
-        print(", {:.4f}", instr.lodBias * 0.0625f);
+    if (explicitLod || biasedLod)
+    {
+        const bool hasBias = instr.lodBias != 0;
+        if (instr.useRegLod && hasBias)
+            print(", lod + ({:.4f})", instr.lodBias * 0.0625f);
+        else if (instr.useRegLod)
+            out += ", lod";
+        else if (hasBias)
+            print(", {:.4f}", instr.lodBias * 0.0625f);
+        else
+            out += ", 0.0";
+    }
 #endif
 
     out += ").";

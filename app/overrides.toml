@@ -361,3 +361,4 @@
 # to), ends in a terminator, reads no register that is undefined at a function entry. First case:
 # 0x82689770, the first PC boot's "Call to invalid or unregistered function".
 "0x82936238" = { }  # 5 instructions, gap sweep
+"0x82B3A830" = { }  # CAkParamEQFXParams::SetParam (Wwise DSP leaf with inline 17-entry switch table at 0x82B3A870), vtable 0x820E2ABC slot +4 at 0x820E2AC0

@@ -641,6 +641,15 @@ float4 tfetchStackedLevel(uint resourceDescriptorIndex, uint samplerDescriptorIn
         coords.weight);
 }
 
+float4 tfetchStackedBias(uint resourceDescriptorIndex, uint samplerDescriptorIndex, float3 texCoord, float3 offset, float bias)
+{
+    Texture2DArray<float4> texture = getStackedTexture(resourceDescriptorIndex);
+    SamplerState samplerState = g_SamplerDescriptorHeap[samplerDescriptorIndex];
+    StackedCoords coords = getStackedCoords(resourceDescriptorIndex, texCoord, offset);
+    return lerp(texture.SampleBias(samplerState, coords.coord0, bias), texture.SampleBias(samplerState, coords.coord1, bias),
+        coords.weight);
+}
+
 // 3D fetches with the instruction's texel offset (Xenos applies it natively).
 float4 tfetch3D(uint resourceDescriptorIndex, uint samplerDescriptorIndex, float3 texCoord, float3 offset)
 {
@@ -658,6 +667,15 @@ float4 tfetch3DLevel(uint resourceDescriptorIndex, uint samplerDescriptorIndex, 
             resourceDescriptorIndex, samplerDescriptorIndex);
     return renutSigns(getTexture3D(resourceDescriptorIndex).SampleLevel(g_SamplerDescriptorHeap[samplerDescriptorIndex],
         texCoord + offset / getTexture3DSize(resourceDescriptorIndex), lod), resourceDescriptorIndex, samplerDescriptorIndex);
+}
+
+float4 tfetch3DBias(uint resourceDescriptorIndex, uint samplerDescriptorIndex, float3 texCoord, float3 offset, float bias)
+{
+    if (isStackedTexture(resourceDescriptorIndex))
+        return renutSigns(tfetchStackedBias(resourceDescriptorIndex, samplerDescriptorIndex, texCoord, offset, bias),
+            resourceDescriptorIndex, samplerDescriptorIndex);
+    return renutSigns(getTexture3D(resourceDescriptorIndex).SampleBias(g_SamplerDescriptorHeap[samplerDescriptorIndex],
+        texCoord + offset / getTexture3DSize(resourceDescriptorIndex), bias), resourceDescriptorIndex, samplerDescriptorIndex);
 }
 
 // Fetches with denormalized coordinates (texCoordDenorm) address texels; sample with UVs instead.
@@ -708,6 +726,12 @@ float4 tfetchCubeLevel(uint resourceDescriptorIndex, uint samplerDescriptorIndex
 {
     return renutSigns(g_TextureCubeDescriptorHeap[renutDescriptor(resourceDescriptorIndex)].SampleLevel(g_SamplerDescriptorHeap[samplerDescriptorIndex],
         cubeMapData.cubeMapDirections[texCoord.z], lod), resourceDescriptorIndex, samplerDescriptorIndex);
+}
+
+float4 tfetchCubeBias(uint resourceDescriptorIndex, uint samplerDescriptorIndex, float3 texCoord, inout CubeMapData cubeMapData, float bias)
+{
+    return renutSigns(g_TextureCubeDescriptorHeap[renutDescriptor(resourceDescriptorIndex)].SampleBias(g_SamplerDescriptorHeap[samplerDescriptorIndex],
+        cubeMapData.cubeMapDirections[texCoord.z], bias), resourceDescriptorIndex, samplerDescriptorIndex);
 }
 
 // Xenos rcpf / rsqf: infinities become 0 rather than clamping to FLT_MAX.

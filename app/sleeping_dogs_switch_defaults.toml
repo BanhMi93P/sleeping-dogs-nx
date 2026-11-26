@@ -45,6 +45,7 @@ banjo_deko3d_uam_uniform_branches = true
 banjo_deko3d_early_hoist = true
 banjo_renut_resolve_skip = true
 banjo_renut_depth_words_lazy = true
+sasrt_renut_depth_restore = true
 banjo_deko3d_barrier_merge = true
 banjo_deko3d_barrier_lean = true
 banjo_deko3d_depth_handover = true

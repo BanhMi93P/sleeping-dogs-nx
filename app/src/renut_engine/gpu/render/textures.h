@@ -354,6 +354,9 @@ HostTexture *ResolveStagingLocked(const HostTexture *dest);
 // host size (a scratch target) to resolve a whole multisampled target into, and its bindless slot, to draw from it.
 HostTexture *ResolveSourceStagingLocked(plume::RenderFormat format, uint32_t width, uint32_t height);
 uint32_t ResolveSourceStagingSlotLocked(plume::RenderFormat format, uint32_t width, uint32_t height);
+// Single-level scratch color target and its framebuffer, for drawing resolves into mip levels > 0 or non-zero slices.
+HostTexture *ResolveScratchLocked(plume::RenderFormat format, uint32_t width, uint32_t height,
+                                  plume::RenderFramebuffer **out_framebuffer);
 
 // Bindless sampler slot matching the device fetch constant's sampler state.
 // 'lod_scale' (TextureBinding::lod_scale): a texture with host levels, which

@@ -271,6 +271,23 @@ bool SingleComponent(plume::RenderFormat format) {
   }
 }
 
+bool TwoComponent(plume::RenderFormat format) {
+  using F = plume::RenderFormat;
+  switch (format) {
+  case F::R8G8_UNORM:
+  case F::R8G8_SNORM:
+  case F::R16G16_UNORM:
+  case F::R16G16_SNORM:
+  case F::R16G16_FLOAT:
+  case F::R32G32_FLOAT:
+  case F::BC5_UNORM:
+  case F::BC5_SNORM:
+    return true;
+  default:
+    return false;
+  }
+}
+
 // The view mapping of a fetch constant swizzle: which stored component each
 // shader component reads (0-3 XYZW, 4 zero, 5 one), with X and Z exchanged
 // for content stored so (swap_red_blue, see Create). A one-component format
@@ -280,10 +297,13 @@ bool SingleComponent(plume::RenderFormat format) {
 plume::RenderComponentMapping SwizzleMapping(u32 swizzle, bool swap_red_blue,
                                              plume::RenderFormat format) {
   const bool single = SingleComponent(format);
+  const bool two = !single && TwoComponent(format);
   auto component = [&](uint32_t c) {
     uint32_t source = (swizzle >> (c * 3)) & 7;
     if (single && source < 4)
       source = 0;
+    else if (two && (source == 2 || source == 3))
+      source = 1;
     else if (swap_red_blue && (source == 0 || source == 2))
       source ^= 2;
     return ViewSwizzle(source);
@@ -804,7 +824,9 @@ bool Create(HostTexture &t, const TextureFetch &fetch, bool render_target,
   // No more levels than the size has (GetMaxMipLevels, 0x8263DC20).
   const u32 largest = std::max({width, height, fetch.Dimension() == TextureDimension::Tex3D ? depth : 1u});
   const u32 size_levels = 32 - u32(std::countl_zero(largest));
-  t.mip_levels = render_target ? 1 : std::min(fetch.MaxMipLevel() + 1, size_levels);
+  const bool keep_rt_mips = render_target && host_levels && fetch.MaxMipLevel() > 0 &&
+                            fetch.Dimension() == TextureDimension::Tex2D && !fetch.Stacked();
+  t.mip_levels = (render_target && !keep_rt_mips) ? 1 : std::min(fetch.MaxMipLevel() + 1, size_levels);
   t.render_target = render_target;
   plume::RenderFormat format = render_target ? rt_format : t.info.host;
   if (format == plume::RenderFormat::UNKNOWN)
@@ -818,7 +840,7 @@ bool Create(HostTexture &t, const TextureFetch &fetch, bool render_target,
   const uint32_t h = scale.Size((t.height + bs - 1) / bs * bs);
   t.extra_levels = 0;
   // banjo-nx (2026-10-21, banjo_renut_host_mips): off, no host levels at all (as at 1x and below).
-  if (render_target && host_levels && t.dimension == TextureDimension::Tex2D &&
+  if (render_target && host_levels && t.mip_levels == 1 && t.dimension == TextureDimension::Tex2D &&
       State().texture_mip_ps && banjo::renut_gpu::HostMipsOn()) {
     // No more than the host size has.
     const uint32_t host_levels_max = 32 - uint32_t(std::countl_zero(std::max(w, h)));
@@ -2558,6 +2580,16 @@ HostTexture *ResolveSourceStagingLocked(plume::RenderFormat format, uint32_t wid
 uint32_t ResolveSourceStagingSlotLocked(plume::RenderFormat format, uint32_t width, uint32_t height) {
   ScratchTarget *scratch = GetScratchTarget(format, width, height);
   return scratch ? ScratchSlot(*scratch) : kInvalidDescriptor;
+}
+
+HostTexture *ResolveScratchLocked(plume::RenderFormat format, uint32_t width, uint32_t height,
+                                  plume::RenderFramebuffer **out_framebuffer) {
+  ScratchTarget *scratch = GetScratchTarget(format, width, height);
+  if (!scratch || !scratch->framebuffer)
+    return nullptr;
+  if (out_framebuffer)
+    *out_framebuffer = scratch->framebuffer.get();
+  return &scratch->target;
 }
 
 void UpdateResolveMipsLocked(HostTexture *texture, const plume::RenderRect &rect) {

@@ -93,7 +93,7 @@ public:
 #if defined(SLEEPING_DOGS_BUILTIN_CONFIG)
     return kSleepingDogsBuiltInConfig;
 #else
-    return {};
+    return "sasrt_renut_depth_restore = true\n";
 #endif
   }
   // Without a Sleeping_Dogs-nx.toml next to the NRO, the player's default one
