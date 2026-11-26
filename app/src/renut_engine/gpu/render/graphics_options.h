@@ -32,9 +32,8 @@
 
 namespace renut::gpu {
 
-// Reads the options; the rest use what it read. Once a frame, with the render
-// resolution (LatchResolutionScaleLocked), so a frame never mixes them.
-void LatchGraphicsOptionsLocked();
+// Reads the options; returns true when a surface-sizing/format option changed since the previous latch.
+bool LatchGraphicsOptionsLocked();
 
 // The render scale of the target 'desc' describes, given the render
 // resolution's.

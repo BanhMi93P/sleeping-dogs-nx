@@ -1,4 +1,4 @@
-﻿# renut - ReXGlue Recompiled Project
+# renut - ReXGlue Recompiled Project
 #
 # This file is yours to edit. 'rexglue migrate' will NOT overwrite it.
 # SDK boilerplate lives in generated/rexglue.cmake.
@@ -196,6 +196,7 @@ set(RENUT_SOURCES
     src/main.cpp
     src/build_stamp.cpp  # port 193: the build stamp, the first line of every log (cmake/build_stamp.cmake)
     src/sleeping_dogs_keys.cpp
+    src/sleeping_dogs_graphics.cpp
     src/game_menu.cpp  # blur-nx (2026-11-18): the game menu (A+B+X+Y+L+R on the Switch, F8 on the PC)
     src/blur_small_alloc.cpp  # blur-nx (2026-11-17, #220; port 151): small C++ allocations per thread (Switch; 32 MB)
     # Sleeping Dogs: DLC packages in the "dlc" folder next to the NRO mounted in place at start.

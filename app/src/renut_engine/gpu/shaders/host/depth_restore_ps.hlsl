@@ -24,8 +24,10 @@ float main(float4 position : SV_Position) : SV_Depth
     if (g_Push.param1 > 0.0)
         return g_Push.param1;
     int2 texel = int2(position.xy) + int2(g_Push.translate);
-    // The other 40-pixel half of the texel's 80-pixel EDRAM tile column.
-    texel.x += (texel.x % 80) < 40 ? 40 : -40;
+    // The other 40-pixel half of the texel's 80-pixel EDRAM tile column (exact integer reciprocal for 0 <= x < 16384).
+    const uint ux = uint(texel.x);
+    const uint rem80 = ux - ((ux * 3277u) >> 18) * 80u;
+    texel.x += rem80 < 40u ? 40 : -40;
     const float4 c = g_Textures[NonUniformResourceIndex(g_Push.textureIndex)].Load(int3(texel, 0));
     const uint4 b = uint4(round(saturate(c) * 255.0));
     const uint word = b.x | (b.y << 8) | (b.z << 16) | (b.w << 24);

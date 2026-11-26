@@ -27,6 +27,7 @@
 
 #include "game_menu_fonts.h"
 #include "game_menu_text.h"  // blur-nx (2026-11-18): the menu's text in the Xbox 360's twelve languages
+#include "renut_engine/gpu/backend/gpu_profile.h"
 
 #include <rex/system/flags.h>              // rex::system::EffectiveLanguage
 #include <rex/system/util/xdbf_utils.h>    // the game's own languages (its XDBF)  // blur-nx (2026-11-18): Dear ImGui's misc/fonts, embedded by CMake (app/CMakeLists.txt)
@@ -406,10 +407,10 @@ std::vector<Setting> MakeSettings(const std::string& file) {
        C("1600x900", "900", "900"), C("1664x936", "936", "936"), C("1728x972", "972", "972"),
        C("1792x1008", "1008", "1008"), C("1920x1080", "1080", "1080")},
       5, Tr(H_DOCKED));
-  add(T_DYN_DOCKED, "banjo_renut_dynamic_resolution_docked", false, on_off(), 0,
+  add(T_DYN_DOCKED, "banjo_renut_dynamic_resolution_docked", false, on_off(), 1,
       TrDD(H_DYN_DOCKED, lines("banjo_renut_dynamic_docked_low"), lines("banjo_renut_dynamic_docked_high")));
   add(T_RUMBLE, "input_rumble", false, on_off(), 0, Tr(H_RUMBLE), /*always_in_file=*/false);
-  add(T_SMAA, "banjo_renut_smaa", false, on_off(), 0, Tr(H_SMAA));
+  add(T_SMAA, "banjo_renut_smaa", false, on_off(), 1, Tr(H_SMAA));
   // Sleeping Dogs: default MSAA 1x (off, pixel-identical base + SMAA) for 40+ FPS on Switch.
   constexpr int kMsaaDefault = 0;
   add(T_MSAA, "msaa_level", false, {C(Tr(C_OFF), "1", "1"), C("2x", "2", "2"), C("4x", "4", "4")}, kMsaaDefault,
@@ -423,8 +424,8 @@ std::vector<Setting> MakeSettings(const std::string& file) {
   // blur-nx (2026-11-18, the user: "add an option to the config please exposed to the user to change the button config
   // combo to open the menu"): input_menu_combo; any other set in the file shows as it is written.
   add(T_MENUBUTTONS, "input_menu_combo", false,
-      {Q("A+B+X+Y+L+R", "A+B+X+Y+L+R"), Q("L+R+(-)", "L+R+MINUS"), Q("L+R+(+)", "L+R+PLUS"),
-       Q("ZL+ZR+(-)", "ZL+ZR+MINUS"), Q(Tr(C_STICKS), "LSTICK+RSTICK")},
+      {Q("(+)+(-)", "PLUS+MINUS"), Q("A+B+X+Y+L+R", "A+B+X+Y+L+R"), Q("L+R+(-)", "L+R+MINUS"),
+       Q("L+R+(+)", "L+R+PLUS"), Q("ZL+ZR+(-)", "ZL+ZR+MINUS"), Q(Tr(C_STICKS), "LSTICK+RSTICK")},
       0, TrS(H_MENUBUTTONS, file.c_str()));
   // blur-nx (2026-11-18, the user's requests): the menu's colour and font, both at once.
   add(T_MENUCOLOR, "menu_color", false,
@@ -479,6 +480,7 @@ const XboxButton kXboxButtons[] = {
     {nullptr, C_DPAD_RIGHT, "right", "RIGHT", "RIGHT"},
 };
 constexpr const char* kResetKey = "#reset";
+constexpr const char* kFrameDiagKey = "__capture_frame_diag__";
 
 const char* XboxButtonName(const XboxButton& b) { return b.label ? b.label : Tr(b.label_id); }
 
@@ -738,7 +740,7 @@ void GameMenuDialog::LoadValues() {
       controls_[p] = MakeControls(p);
   }
   auto load = [&](Setting& s) {
-    if (s.key == kResetKey)
+    if (s.key == kResetKey || s.key == kFrameDiagKey)
       return;
     // A * setting keeps what was chosen for the next start; the others show what the game runs with now.
     if (loaded_ && (s.restart || s.dirty))
@@ -759,6 +761,10 @@ void GameMenuDialog::LoadValues() {
 }
 
 void GameMenuDialog::Change(Setting& s, int step) {
+  if (s.key == kFrameDiagKey) {
+    renut::gpu::gpu_profile::RequestFrameDiagCapture();
+    return;
+  }
   if (s.key == kResetKey) {
     for (auto& player : controls_)
       if (&player.back() == &s)
@@ -810,7 +816,7 @@ void GameMenuDialog::Apply(Setting& s) {
 void GameMenuDialog::Save() {
   std::vector<FileEdit> edits;
   auto collect = [&](Setting& s) {
-    if (!s.dirty || s.key == kResetKey || s.value < 0)
+    if (!s.dirty || s.key == kResetKey || s.key == kFrameDiagKey || s.value < 0)
       return;
     s.dirty = false;
     FileEdit e;
@@ -1070,11 +1076,12 @@ void GameMenuDialog::DrawSettingsRows(std::vector<Setting>& rows, bool controls,
     const ImVec2 p = ImGui::GetCursorScreenPos();
     ImGui::PushID(int(i));
     ImGui::InvisibleButton("##row", ImVec2(width, row_height_));
+    const bool action = s.key == kResetKey || s.key == kFrameDiagKey;
     if (ImGui::IsItemClicked() && state_ == State::kOpen) {
       const float mx = ImGui::GetIO().MousePos.x - p.x;
-      if (s.key != kResetKey && mx >= value_x && mx < value_x + arrow_w)
+      if (!action && mx >= value_x && mx < value_x + arrow_w)
         Change(s, -1);
-      else if (mx >= value_x + value_w - arrow_w || (sel && mx >= value_x) || s.key == kResetKey)
+      else if (mx >= value_x + value_w - arrow_w || (sel && mx >= value_x) || action)
         Change(s, +1);
       selected = int(i);
     }
@@ -1105,6 +1112,9 @@ void GameMenuDialog::DrawSettingsRows(std::vector<Setting>& rows, bool controls,
     std::string value;
     if (s.key == kResetKey) {
       value = s.choices[0].label;
+    } else if (s.key == kFrameDiagKey) {
+      const std::string st = renut::gpu::gpu_profile::FrameDiagStatus();
+      value = st.empty() ? s.choices[0].label : st;
     } else if (s.value < 0) {
       value = s.custom;
     } else if (controls && s.value == 0) {
@@ -1119,7 +1129,7 @@ void GameMenuDialog::DrawSettingsRows(std::vector<Setting>& rows, bool controls,
     const ImVec2 vs = ImGui::CalcTextSize(value.c_str());
     const float vx = p.x + value_x + (value_w - vs.x) * 0.5f;
     dl->AddText(ImVec2(vx, ty), U32(warn ? kWarn : pending ? kPending : (sel ? kAccent : kText)), value.c_str());
-    if (sel && s.key != kResetKey) {
+    if (sel && !action) {
       const float cy = p.y + row_height_ * 0.5f, h = font * 0.32f;
       const float lx = p.x + value_x + arrow_w * 0.35f, rx = p.x + value_x + value_w - arrow_w * 0.35f;
       dl->AddTriangleFilled(ImVec2(lx, cy), ImVec2(lx + h * 1.3f, cy - h), ImVec2(lx + h * 1.3f, cy + h), U32(kAccent));

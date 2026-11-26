@@ -202,8 +202,11 @@ plume::RenderBlendDesc BlendDesc(u32 control, u32 write_mask) {
 uint32_t BlendSkipMode(const PipelineKey &key) {
   if (!key.pixel_shader || key.color_count != 1 || key.alpha_to_coverage)
     return 0;
-  // Depth or stencil writes would differ (the discard writes neither).
-  if (key.depth_format != plume::RenderFormat::UNKNOWN && (key.depth_control & (1u | 4u)))
+  // Depth or stencil writes would differ (the discard writes neither); read-only stencil does not write.
+  const u32 dc = key.depth_control;
+  const bool stencil_ops = ((dc >> 11) & 0x1FF) != 0 || ((dc & 0x80) && ((dc >> 23) & 0x1FF) != 0);
+  const bool stencil_writes = (dc & 1u) && ((key.stencil_ref_mask >> 16) & 0xFF) != 0 && stencil_ops;
+  if (key.depth_format != plume::RenderFormat::UNKNOWN && ((dc & 4u) || stencil_writes))
     return 0;
   switch (key.color_formats[0]) {
   case plume::RenderFormat::R8G8B8A8_UNORM:
@@ -314,6 +317,10 @@ uint32_t OutputTrimMask(const PipelineKey &key) {
 
 namespace {
 
+inline bool VertexShaderWritesNoClip(const PipelineKey &key) {
+  return key.vertex_shader && !(key.reserved & 8u);
+}
+
 // Any thread: reads only what device creation set up.
 std::unique_ptr<plume::RenderPipeline> Build(const PipelineKey &key, const PipelineInputs &inputs) {
   // banjo-nx (a test, banjo_renut_diag_build_delay_ms): console-slow compiles on the PC.
@@ -327,10 +334,13 @@ std::unique_ptr<plume::RenderPipeline> Build(const PipelineKey &key, const Pipel
   desc.pipelineLayout = s.draw_layout.get();
   desc.vertexShader = inputs.vertex_shader;
   desc.pixelShader = inputs.pixel_shader;
+  const bool gs_no_clip = VertexShaderWritesNoClip(key);
   if (key.rectangle_list)
-    desc.geometryShader = s.rectangle_list_gs.get();
+    desc.geometryShader = gs_no_clip && s.rectangle_list_noclip_gs ? s.rectangle_list_noclip_gs.get()
+                                                                   : s.rectangle_list_gs.get();
   if (key.point_sprite)
-    desc.geometryShader = s.point_sprite_gs.get();
+    desc.geometryShader = gs_no_clip && s.point_sprite_noclip_gs ? s.point_sprite_noclip_gs.get()
+                                                                 : s.point_sprite_gs.get();
   desc.primitiveTopology = key.topology;
 
   // PA_SU_SC_MODE_CNTL: cull front 0, cull back 1, front face clockwise 2.
@@ -343,7 +353,7 @@ std::unique_ptr<plume::RenderPipeline> Build(const PipelineKey &key, const Pipel
                                              : plume::RenderCullMode::NONE;
   desc.frontFace = (key.mode_control & 4) ? plume::RenderFrontFace::CLOCKWISE
                                           : plume::RenderFrontFace::COUNTER_CLOCKWISE;
-  desc.depthClipEnabled = true;
+  desc.depthClipEnabled = !(key.mode_control & 8u);
   // rr6-nx (2026-11-03, rr6_depth_bias): set per draw (SetDrawDepthBias), so no value of it makes a pipeline.
   desc.dynamicDepthBiasEnabled = banjo::renut_gpu::DepthBiasOn() && s.device->getCapabilities().dynamicDepthBias;
 
@@ -460,7 +470,7 @@ std::unique_ptr<plume::RenderPipeline> Build(const PipelineKey &key, const Pipel
   // sasrt-nx (2026-11-08, sasrt_gpu_clip_spec; the second GPU round): a draw without a user clip plane (key bit 3
   // clear): the vertex shader without its clip distance (constant 929 = 0, pass clipspec); plume_deko3d sets the clip slot
   // off for the pipeline (Deko3DGraphicsPipeline::noUserClip).
-  if (key.vertex_shader && !(key.reserved & 8u)) {
+  if (VertexShaderWritesNoClip(key)) {
     spec[spec_count++] = plume::RenderSpecConstant(929, 0);
     sasrt::gpu_round::Count(sasrt::gpu_round::kClipSpec, 1, 1);  // pipelines built without it (the 10 s line, /n)
   }
@@ -474,16 +484,16 @@ std::unique_ptr<plume::RenderPipeline> Build(const PipelineKey &key, const Pipel
   if (!key.per_instance_streams && banjo::renut_gpu::TessSpecOn())
     spec[spec_count++] = plume::RenderSpecConstant(904, 1);
   // vivapinata-nx (2026-11-03, banjo-nx's banjo_gpu_fetch_spec): a tessellated draw's patch kind (+1) and the type words (+1) of its
-  // first four bound fetches, from its key (render/draw.cpp FetchSpecWords): this game's terrain draws up to 580,000 vertices a frame.
+  // bound fetches, from its key (render/draw.cpp FetchSpecWords).
   else if (key.tess_kind)
     spec[spec_count++] = plume::RenderSpecConstant(904, key.tess_kind);
-  // renut-ultimate (port 44, 2026-11-08; sasrt-nx's sasrt_gpu_plain_fetches): the fetch constants without signs, gamma
-  // or exponent adjust.
-  if (key.pixel_shader && key.fetch_pad)
-    spec[spec_count++] = plume::RenderSpecConstant(926, key.fetch_pad);
   for (uint32_t k = 0; k < 4; ++k) {
     if (key.fetch_types[k])
       spec[spec_count++] = plume::RenderSpecConstant(920 + k, key.fetch_types[k]);
+  }
+  for (uint32_t k = 0; k < 5; ++k) {
+    if (key.fetch_types_hi[k])
+      spec[spec_count++] = plume::RenderSpecConstant(980 + k, key.fetch_types_hi[k]);
   }
   // sasrt-nx (2026-11-08, the third GPU round; render/draw.cpp SasrtSpecWordsOf): the vertex shader's epilogue (932) and
   // memory fetches' byte order (937-939), the pixel shader's 3D fetches (934-936), as the draw has them.
@@ -655,12 +665,15 @@ constexpr char kListMagic[4] = {'R', 'N', 'P', 'L'};
 // vivapinata-nx: 5, fetch_types and tess_kind (banjo_gpu_fetch_spec; a version 4 list is kept the same way).
 // sasrt-nx (2026-11-08): 6, sasrt_words (the third GPU round; a version 5 list is kept the same way).
 // sasrt-nx (2026-11-09): 7, sasrt_words[12]-[19] (the fifth round; a version 6 list is kept the same way).
-constexpr u32 kListVersion = 7;
+// Sleeping Dogs GPU opt batch: 8, fetch_types_hi[5] (constants 980-984, slots 4-8).
+constexpr u32 kListVersion = 8;
 constexpr u32 kListV3KeySize = 184;  // the key up to output_trim
 constexpr u32 kListV4KeySize = 192;  // the key up to reserved
 constexpr u32 kListV5KeySize = 216;  // the key up to fetch_pad
 constexpr u32 kListV6KeySize = 264;  // twelve sasrt_words
-static_assert(sizeof(PipelineKey) == kListV5KeySize + 80, "the version 7 key: version 5's and twenty words");
+constexpr u32 kListV7KeySize = 296;  // twenty sasrt_words + tail pad
+static_assert(offsetof(PipelineKey, fetch_types_hi) == 292, "fetch_types_hi follows sasrt_words[20] directly");
+static_assert(sizeof(PipelineKey) == 312, "the version 8 key: 292 + 5 * 4 = 312 (multiple of 8, no tail pad)");
 
 struct ListHeader {
   char magic[4];
@@ -756,6 +769,10 @@ bool FetchSpecialised(const PipelineKey &key) {
   if (key.tess_kind)
     return true;
   for (const uint32_t w : key.fetch_types) {
+    if (w)
+      return true;
+  }
+  for (const uint32_t w : key.fetch_types_hi) {
     if (w)
       return true;
   }
@@ -1010,6 +1027,7 @@ std::vector<std::unique_ptr<Job>> LoadList() {
                            : header.version == 4 && header.key_size == kListV4KeySize ? kListV4KeySize
                            : header.version == 5 && header.key_size == kListV5KeySize ? kListV5KeySize
                            : header.version == 6 && header.key_size == kListV6KeySize ? kListV6KeySize
+                           : header.version == 7 && header.key_size == kListV7KeySize ? kListV7KeySize
                                                                                      : 0;
   const bool v3 = old_key_size != 0;  // an older list to convert (version 3, 4, 5 or 6)
   if (!valid && !v3) {
@@ -1266,14 +1284,31 @@ SpecState SpecialisedPipeline(const PipelineKey &key, uint64_t hash, const HostV
   return SpecState::Pending;
 }
 
+// asura-nx (v1.0.0): while a specialised pipeline builds, the generic one a draw takes keeps sasrt_words[7] bits 28-31
+// (constant 990, the 7e3 clamp) and bit 16 (constant 927 = 2). false: every spec word cleared, as before.
+REXCVAR_DEFINE_BOOL(asura_renut_generic_keeps_clamps, true, "Banjo/Renut",
+                    "From asura-nx: the generic pipeline a draw takes while its variant builds keeps the 7e3 and 16-bit "
+                    "fixed-point clamps (more generic variants in the DKSH cache). false: as before. Read at start")
+    .lifecycle(::rex::cvar::Lifecycle::kInitOnly);
+inline uint32_t AsuraGenericKeptWord7() {
+  static const uint32_t keep = REXCVAR_GET(asura_renut_generic_keeps_clamps) ? 0xF0010000u : 0u;
+  return keep;
+}
+
 bool Specialised(const PipelineKey &key) {
   if (key.alpha_func || key.tess_kind || key.fetch_pad)  // port 44: fetch_pad, constant 926
     return true;
-  for (const uint32_t w : key.sasrt_words) {  // sasrt-nx (2026-11-08, the third round)
+  const uint32_t kept7 = AsuraGenericKeptWord7();  // asura-nx: 0 with the key off
+  for (uint32_t i = 0; i < 20; ++i) {  // sasrt-nx (2026-11-08, the third round)
+    const uint32_t w = (i == 7) ? (key.sasrt_words[7] & ~kept7) : key.sasrt_words[i];
     if (w)
       return true;
   }
   for (const uint32_t w : key.fetch_types) {
+    if (w)
+      return true;
+  }
+  for (const uint32_t w : key.fetch_types_hi) {
     if (w)
       return true;
   }
@@ -1514,9 +1549,12 @@ static plume::RenderPipeline *GetPipelineSlow(const PipelineKey &key, const Pipe
     std::memset(generic.bool_values, 0, sizeof(generic.bool_values));
     generic.alpha_func = 0;  // banjo-nx (banjo_deko3d_alpha_spec): the function read at run time
     std::memset(generic.fetch_types, 0, sizeof(generic.fetch_types));  // banjo-nx (banjo_gpu_fetch_spec)
+    std::memset(generic.fetch_types_hi, 0, sizeof(generic.fetch_types_hi));
     generic.tess_kind = 0;
     generic.fetch_pad = 0;  // port 44 (sasrt_gpu_plain_fetches)
     std::memset(generic.sasrt_words, 0, sizeof(generic.sasrt_words));  // sasrt-nx (2026-11-08, the third round)
+    if (const uint32_t kept7 = AsuraGenericKeptWord7())  // asura-nx: keep 990 clamp7e3 & 927 fixed16
+      generic.sasrt_words[7] = key.sasrt_words[7] & kept7;
     plume::RenderPipeline *pipeline = GetPipelineLocked(generic, inputs);
     if (state == SpecState::Pending) {
       SpecPending &p = g_spec_pending[hash];

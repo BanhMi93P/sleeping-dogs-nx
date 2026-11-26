@@ -69,19 +69,40 @@ def variant_text(glsl, defines):
     return glsl[:nl + 1] + defines + glsl[nl + 1:]
 
 
+import threading
+
+THREAD_DIRS = {}
+THREAD_LOCK = threading.Lock()
+
+def get_thread_dir():
+    tid = threading.get_ident()
+    with THREAD_LOCK:
+        if tid not in THREAD_DIRS:
+            base = os.environ.get('TEMP') or tempfile.gettempdir()
+            td = os.path.join(base, f'uam_worker_{os.getpid()}_{tid}')  # renut-ultimate: per process too
+            os.makedirs(td, exist_ok=True)
+            THREAD_DIRS[tid] = td
+        return THREAD_DIRS[tid]
+
+
 def compile_one(item):
     key, stage, text = item
     if callable(text):
         text = text()
-    with tempfile.TemporaryDirectory() as tmp:
-        src = os.path.join(tmp, 'v.glsl')
-        out = os.path.join(tmp, 'v.dksh')
-        with open(src, 'wb') as f:
-            f.write(text)
-        r = subprocess.run([UAM, '-s', stage, '-o', out, src], capture_output=True, text=True)
-        if r.returncode != 0 or not os.path.isfile(out):
-            return key, None, (r.stdout + r.stderr).strip()[:300]
-        return key, open(out, 'rb').read(), ''
+    tmp = get_thread_dir()
+    src = os.path.join(tmp, 'v.glsl')
+    out = os.path.join(tmp, 'v.dksh')
+    try:
+        if os.path.isfile(out):
+            os.remove(out)
+    except OSError:
+        pass
+    with open(src, 'wb') as f:
+        f.write(text)
+    r = subprocess.run([UAM, '-s', stage, '-o', out, src], capture_output=True, text=True)
+    if r.returncode != 0 or not os.path.isfile(out):
+        return key, None, (r.stdout + r.stderr).strip()[:300]
+    return key, open(out, 'rb').read(), ''
 
 
 def read_cache(path):
@@ -117,8 +138,9 @@ def read_cache(path):
 # bytes on, from 192: every specialised variant it made since the GPU rounds had 926, 932-944 from the next word, and
 # the console compiled the ones it drew; checked against the console's list 1109b: 208 holds the plain-fetch masks).
 # Version 7: sasrt_words[20] (constants 950-957 from [12]-[15], 958-973 from [16]-[19]).
-LIST_KEY_SIZES = {3: 184, 4: 192, 5: 216, 6: 264, 7: 296}
+LIST_KEY_SIZES = {3: 184, 4: 192, 5: 216, 6: 264, 7: 296, 8: 312}
 OFF_SASRT_WORDS = 212
+OFF_FETCH_TYPES_HI = 292
 LIST_KEY_SIZE = 184
 OFF_BOOL_MASK, OFF_BOOL_VALUES, OFF_BLEND_SKIP, OFF_OUTPUT_TRIM, OFF_ALPHA_FUNC = 108, 140, 172, 176, 180
 OFF_FETCH_TYPES, OFF_TESS_KIND, OFF_FETCH_PAD = 188, 204, 208
@@ -216,7 +238,7 @@ def stage_spec(prefix, spec, vs_text, ps_text, ps_present=True):
 def generic_drops(cid):
     """port 253 (rr6-nx, 2026-11-22): the constants plume_deko3d's genericDrops leaves out of a stage's generic
     variant (the bools, 900, 901, 903-906, 909, 920-923, 929): keep the two lists the same."""
-    return 1000 <= cid <= 1255 or cid in (900, 901, 903, 904, 905, 906, 909, 929) or 920 <= cid <= 923
+    return 1000 <= cid <= 1255 or cid in (900, 901, 903, 904, 905, 906, 909, 929) or 920 <= cid <= 923 or 980 <= cid <= 984
 
 
 # 2026-10-18: alpha functions (constant 903 = function + 1) assumed for a list pipeline that records none (a version 3
@@ -296,6 +318,7 @@ def read_list(path, blend_skip_on, alpha_guess=ALPHA_GUESS):
         depth_control, stencil_ref_mask = struct.unpack_from('<II', data, at + OFF_DEPTH_CONTROL)
         fetch_types = struct.unpack_from('<4I', data, at + OFF_FETCH_TYPES) if version >= 5 else (0, 0, 0, 0)
         tess_kind = struct.unpack_from('<I', data, at + OFF_TESS_KIND)[0] if version >= 5 else 0
+        fetch_types_hi = struct.unpack_from('<5I', data, at + OFF_FETCH_TYPES_HI) if version >= 8 else (0, 0, 0, 0, 0)
         at += size
         tail = {FLAG_TESS: per_instance, FLAG_GS: rect_list | point_sprite,
                 FLAG_DEPTH_WRITES: depth_writes(depth_control, stencil_ref_mask)}
@@ -311,6 +334,9 @@ def read_list(path, blend_skip_on, alpha_guess=ALPHA_GUESS):
         for k in range(4):
             if fetch_types[k]:
                 spec[920 + k] = fetch_types[k]
+        for k in range(5):
+            if fetch_types_hi[k]:
+                spec[980 + k] = fetch_types_hi[k]
         # sasrt-nx (2026-11-08, the third GPU round; render/draw.cpp SasrtSpecWordsOf): the vertex epilogue (932), the
         # memory fetches' byte order (937-939), the pixel shader's 3D fetches (934-936)
         if sw[0] and vs:
@@ -374,7 +400,7 @@ def read_list(path, blend_skip_on, alpha_guess=ALPHA_GUESS):
             out.append((hashes, {k: v for k, v in spec.items() if not 950 <= k <= 973}))
             out.append((hashes, {k: v for k, v in spec.items() if not 958 <= k <= 973}))
             out.append((hashes, {k: v for k, v in spec.items() if not 950 <= k <= 957}))
-        if any(mask) or alpha_func or tess_kind or any(fetch_types) or plain or no_clip or any(sw):
+        if any(mask) or alpha_func or tess_kind or any(fetch_types) or any(fetch_types_hi) or plain or no_clip or any(sw):
             out.append((hashes, tail))  # the generic pipeline a specialised key draws with until it is built
         made = [spec]
         if not alpha_func and ps:
@@ -578,8 +604,9 @@ def main():
                 if at + 1 < len(parts) and parts[at + 1].isdigit():
                     spec[FLAG_GS] = int(parts[at + 1])
             pipelines.append(((parts[1], parts[3]), spec))
-    if not pipelines and not a.generic:
-        sys.exit('deko3d_variant_cache: no pipelines (--list or --variants)')
+    # banjo-nx (2026-11-22): --runtime-log alone is enough (a small cache of a level's misses, appended to the card's).
+    if not pipelines and not a.generic and not a.runtime_log:
+        sys.exit('deko3d_variant_cache: no pipelines (--list, --variants or --runtime-log)')
 
     todo = {}
 
@@ -751,11 +778,24 @@ def main():
     if a.prune:
         entries = {k: v for k, v in entries.items() if k in todo}
     out = bytearray(b'BDKC' + struct.pack('<I', 1) + TAG)
+    idx_records = []
     for key in sorted(entries):
-        out += struct.pack('<QI', key, len(entries[key])) + entries[key]
+        dksh = entries[key]
+        at = len(out) + 12
+        out += struct.pack('<QI', key, len(dksh)) + dksh
+        idx_records.append((key, at, len(dksh)))
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     open(a.out + '.tmp', 'wb').write(out)
     os.replace(a.out + '.tmp', a.out)
+    if idx_records:
+        first_key, first_at, first_size = idx_records[0]
+        last_key, last_at, last_size = idx_records[-1]
+        idx_buf = bytearray(struct.pack('<4sI16sQQQQQQII', b'BDKI', 1, TAG, len(out), len(idx_records),
+                                        first_key, last_key, first_at, last_at, first_size, last_size))
+        for key, at, size in idx_records:
+            idx_buf += struct.pack('<QQ', key, (at & 0xFFFFFFFFFF) | (size << 40))
+        open(a.out + '.idx.tmp', 'wb').write(idx_buf)
+        os.replace(a.out + '.idx.tmp', a.out + '.idx')
     print(f'deko3d_variant_cache: {len(entries)} variants, {len(out) >> 10} KB -> {a.out} ({failed} failed)')
 
 

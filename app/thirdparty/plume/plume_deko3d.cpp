@@ -24,6 +24,9 @@
 
 // blur-nx (2026-11-13): libnx's nvservices transfer memory size (weak, 8 MB by default), logged at device creation.
 extern "C" u32 __nx_nv_transfermem_size;
+// blur-nx (2026-11-23, the boot crash): switch_perf.cpp's nvMapCreate / GPU-mapping retries report through it (set at
+// device creation to this log).
+extern "C" void (*RexSwitchNvRetryLogHook)(const char *line);
 
 namespace plume {
     // ---- helpers
@@ -1226,6 +1229,7 @@ namespace plume {
                      __nx_nv_transfermem_size >> 10, used >> 10, total >> 10);
             }
         }
+        RexSwitchNvRetryLogHook = [](const char *line) { logf("%s", line); };  // blur-nx (2026-11-23)
         DkDeviceMaker dm;
         dkDeviceMakerDefaults(&dm);
         dm.cbDebug = debugCallback;
@@ -1959,6 +1963,8 @@ namespace plume {
         usage.ssboMask = uint32_t(strtoul(field("ssbo=").c_str(), nullptr, 16));
         usage.textures = field("tex=") == "1";
         usage.txqMask = uint32_t(strtoul(field("txq=").c_str(), nullptr, 16));  // banjo-nx (2026-10-19)
+        if (const std::string twin = field("twin="); !twin.empty())  // banjo-nx (2026-11-23): one register (twinsel)
+            usage.twinRegPlusOne = uint32_t(strtoul(twin.c_str(), nullptr, 10)) + 1;
         // texb=k:textureWord:samplerWord,... in binding order
         const std::string texb = field("texb=");
         size_t q = 0;
@@ -2096,6 +2102,8 @@ namespace plume {
         // variant's defines only remove code): its draws may give their base vertex to the draw (Renut's whole-buffer
         // draws), the vertex index it does not read being the only thing that differs.
         shader->usage.readsVertexId = shader->stage != DkStage_Vertex || text.find("gl_VertexID") != std::string::npos;
+        // banjo-nx (2026-11-23, banjo_renut_tile_twin_merge): twinsel's own read of it counts (dk_twin_lower).
+        shader->usage.readsFragCoord = shader->stage != DkStage_Fragment || text.find("gl_FragCoord") != std::string::npos;
         // vivapinata-nx (2026-11-03, tools/deko3d_glsl_opt.py vskill): a vertex shader with the kill's constant 914.
         shader->usage.writesVertexKill = shader->stage == DkStage_Vertex && text.find("SPIRV_CROSS_CONSTANT_ID_914") != std::string::npos;
         // blur-nx (2026-11-12): see Deko3DShaderUsage::writesClipDistance.
@@ -2272,7 +2280,8 @@ namespace plume {
             const uint64_t t0 = armTicksToNs(armGetSystemTick());
             {
                 static uint32_t logged = 0;
-                if (logged < 4) {
+                // S4ep2-XBLA-nx (Deko3DOptions::logEveryCompile): every compile, not the first 4.
+                if (logged < 4 || g_deko3dOptions.logEveryCompile) {
                     logged++;
                     uint64_t hf = 0, pf = 0;
                     memoryFiguresQuick(hf, pf);  // port 161: no heap walk
@@ -2564,6 +2573,30 @@ namespace plume {
         return shader != nullptr && static_cast<const Deko3DShader *>(shader)->usage.writesVertexKill;
     }
 
+    // S4ep2-XBLA-nx (github.com/FurryLilManChild/S4ep2-XBLA-nx, GPL-3.0, 0.5.0; its ca03ac30): see plume_deko3d.h.
+    bool Deko3DPrepareVariant(RenderDevice *device, RenderShader *shader, const RenderSpecConstant *specConstants,
+                              uint32_t specConstantsCount, bool *compiled) {
+        auto *d = static_cast<Deko3DDevice *>(device);
+        if (compiled)
+            *compiled = false;
+        if (!d || !shader)
+            return false;
+        const uint64_t before = g_deko3dStats.shaderCompiles.load(std::memory_order_relaxed);
+        const bool ok = d->loadVariant(static_cast<const Deko3DShader *>(shader), specConstants, specConstantsCount,
+                                       nullptr) != nullptr;
+        if (compiled)
+            *compiled = g_deko3dStats.shaderCompiles.load(std::memory_order_relaxed) != before;
+        return ok;
+    }
+
+    bool Deko3DShaderReadsFragCoord(const RenderShader *shader) {
+        return shader == nullptr || static_cast<const Deko3DShader *>(shader)->usage.readsFragCoord;
+    }
+
+    uint32_t Deko3DShaderTwinRegPlusOne(const RenderShader *shader) {
+        return shader != nullptr ? static_cast<const Deko3DShader *>(shader)->usage.twinRegPlusOne : 0;
+    }
+
     bool Deko3DShaderReadsVertexId(const RenderShader *shader) {
         return shader == nullptr || static_cast<const Deko3DShader *>(shader)->usage.readsVertexId;
     }
@@ -2713,7 +2746,7 @@ namespace plume {
         // sasrt-nx (2026-11-08, sasrt_gpu_clip_spec): 929, the user clip distance (written by default; the draws that set
         // the clip slot off ignore it).
         return (id >= 1000 && id <= 1255) || id == 900 || id == 901 || id == 903 || id == 904 || id == 905 || id == 906 ||
-               id == 909 || (id >= 920 && id <= 923) || id == 929;
+               id == 909 || (id >= 920 && id <= 923) || (id >= 980 && id <= 984) || id == 929;
     }
 
     void Deko3DSetBackgroundThread(bool background) { t_backgroundThread = background; }
@@ -3211,6 +3244,7 @@ namespace plume {
             p->color.logicOp = toDk(desc.logicOp);
         dkColorWriteStateDefaults(&p->colorWrite);
         p->blendCount = std::min<uint32_t>(desc.renderTargetCount, 8);
+        p->blendEnabledMask = 0;
         for (uint32_t i = 0; i < p->blendCount; i++) {
             const RenderBlendDesc &b = desc.renderTargetBlend[i];
             dkColorStateSetBlendEnable(&p->color, i, b.blendEnabled);
@@ -3218,6 +3252,7 @@ namespace plume {
             DkBlendState &s = p->blend[i];
             dkBlendStateDefaults(&s);
             if (b.blendEnabled) {
+                p->blendEnabledMask |= uint8_t(1u << i);
                 s.colorBlendOp = toDk(b.blendOp);
                 s.srcColorBlendFactor = toDk(b.srcBlend);
                 s.dstColorBlendFactor = toDk(b.dstBlend);
@@ -3294,6 +3329,10 @@ namespace plume {
                 const RenderInputElement &el = desc.inputElements[e];
                 if (el.location != vin[a])
                     continue;
+                // asura-nx (Deko3DOptions::vtxSlotBound): an element on slot 16 or above (the zero stream's,
+                // kZeroStreamSlot) is left a constant: deko3d configures buffers 0-15 only.
+                if (Deko3DGetOptions().vtxSlotBound && el.slotIndex >= 16)
+                    break;
                 DkVtxAttribSize size;
                 DkVtxAttribType type;
                 bool bgra;

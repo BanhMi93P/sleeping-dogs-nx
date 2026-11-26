@@ -30,6 +30,26 @@ struct Vertex
     float clipDistance : SV_ClipDistance0;
 };
 
+// ilomilo-nx (2026-11-25, ilomilo_renut_gs_no_clip): rectangle_list_noclip_gs.hlsl defines RENUT_GS_NO_CLIP and
+// includes this file: the same rectangles with no clip distance written (avoids three local Vertex copies via EMIT_*).
+#if defined(RENUT_GS_NO_CLIP)
+struct OutVertex
+{
+    float4 position : SV_Position;
+    float4 texcoord[16] : TEXCOORD0;
+    float4 color[2] : COLOR0;
+    float4 normal[3] : NORMAL0;
+    float4 tangent : TANGENT0;
+    float4 binormal : BINORMAL0;
+    float4 fog : FOG0;
+    float4 position2 : POSITION2;
+    float2 pointCoord : POINTCOORD;
+    float pointSize : POINTSIZE;
+};
+#else
+typedef Vertex OutVertex;
+#endif
+
 float2 ScreenPosition(float4 pos)
 {
     return pos.xy / pos.w;
@@ -45,8 +65,16 @@ float Skew(float2 p, float2 a, float2 b)
 // Emit directly from input[idx] without passing Vertex structs by value: passing input[0..2] to helper functions
 // makes DXC/SPIRV-Cross materialize three full local Vertex copies at entry, overflowing uam's geometry shader limit
 // once SV_ClipDistance0 is present alongside FOG0 and POSITION2.
+#if !defined(RENUT_GS_NO_CLIP)
+#define EMIT_CORNER_CLIP(idx) v.clipDistance = input[idx].clipDistance;
+#define EMIT_OPPOSITE_CLIP(a, b, c) d.clipDistance = input[a].clipDistance + input[b].clipDistance - input[c].clipDistance;
+#else
+#define EMIT_CORNER_CLIP(idx)
+#define EMIT_OPPOSITE_CLIP(a, b, c)
+#endif
+
 #define EMIT_CORNER(idx) do { \
-    Vertex v; \
+    OutVertex v; \
     v.position = input[idx].position; \
     [unroll] for (uint i = 0; i < 16; ++i) v.texcoord[i] = input[idx].texcoord[i]; \
     [unroll] for (uint j = 0; j < 2; ++j) v.color[j] = input[idx].color[j]; \
@@ -57,13 +85,13 @@ float Skew(float2 p, float2 a, float2 b)
     v.position2 = input[idx].position2; \
     v.pointCoord = input[idx].pointCoord; \
     v.pointSize = input[idx].pointSize; \
-    v.clipDistance = input[idx].clipDistance; \
+    EMIT_CORNER_CLIP(idx) \
     output.Append(v); \
 } while (false)
 
 // a + b - c for every output: the corner across the diagonal a-b from c.
 #define EMIT_OPPOSITE(a, b, c) do { \
-    Vertex d; \
+    OutVertex d; \
     d.position = input[a].position + input[b].position - input[c].position; \
     [unroll] for (uint i = 0; i < 16; ++i) \
         d.texcoord[i] = input[a].texcoord[i] + input[b].texcoord[i] - input[c].texcoord[i]; \
@@ -77,7 +105,7 @@ float Skew(float2 p, float2 a, float2 b)
     d.position2 = input[a].position2 + input[b].position2 - input[c].position2; \
     d.pointCoord = input[a].pointCoord + input[b].pointCoord - input[c].pointCoord; \
     d.pointSize = input[a].pointSize + input[b].pointSize - input[c].pointSize; \
-    d.clipDistance = input[a].clipDistance + input[b].clipDistance - input[c].clipDistance; \
+    EMIT_OPPOSITE_CLIP(a, b, c) \
     output.Append(d); \
 } while (false)
 
@@ -90,7 +118,7 @@ float Skew(float2 p, float2 a, float2 b)
 } while (false)
 
 [maxvertexcount(4)]
-void main(triangle Vertex input[3], inout TriangleStream<Vertex> output)
+void main(triangle Vertex input[3], inout TriangleStream<OutVertex> output)
 {
     const float2 p0 = ScreenPosition(input[0].position);
     const float2 p1 = ScreenPosition(input[1].position);

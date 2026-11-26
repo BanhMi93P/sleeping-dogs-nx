@@ -566,8 +566,17 @@ RenderScale ResolutionScale() {
   return g_resolution_scale;
 }
 
+// asura-nx (v1.0.0): a game with no composite list (banjo_renut_smaa_after_ps empty) draws at the render scale always.
+// Off: with nothing to detect the composite by, every frame counts as a menu after kMenuFrames and is drawn at the
+// display scale (the render height does nothing in such a game), as before.
+REXCVAR_DEFINE_BOOL(asura_renut_scale_without_composite_list, false, "Banjo/Renut",
+                    "From asura-nx: with banjo_renut_smaa_after_ps empty, the render height applies to every frame "
+                    "(menus included). false: such a game draws at the display scale, as before. Read at start")
+    .lifecycle(::rex::cvar::Lifecycle::kInitOnly);
+
 void LatchResolutionScaleLocked() {
-  LatchGraphicsOptionsLocked();
+  if (LatchGraphicsOptionsLocked())
+    ++g_surface_epoch;
   // blur-nx (2026-11-18, the game menu: MSAA at once): the level once a frame; a change makes the MSAA targets anew (their
   // key has it), the old ones retired as idle targets are.
   if (const uint32_t level = banjo::renut_gpu::MsaaLevel(); level != g_msaa_latched) {
@@ -762,7 +771,9 @@ void LatchResolutionScaleLocked() {
     g_frames_without_composite = g_composite_seen ? 0 : std::min(g_frames_without_composite + 1, kMenuFrames);
     g_composite_seen = false;
     ui = display_scale;
-    scale = g_frames_without_composite < kMenuFrames ? render_scale : display_scale;
+    static const bool without_list = REXCVAR_GET(asura_renut_scale_without_composite_list) &&  // asura-nx
+                                     banjo::renut_gpu::SmaaAfterPsList().empty();
+    scale = (without_list || g_frames_without_composite < kMenuFrames) ? render_scale : display_scale;
 #if defined(PLUME_DEKO3D)
     // The swapchain at the display's size (from sa2-nx 1.0.3.1): the present scales the frame to it.
     static int32_t last_display = 0;

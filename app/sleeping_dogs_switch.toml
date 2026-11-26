@@ -44,6 +44,7 @@ banjo_deko3d_log_misses = false
 input_xbox_layout = true
 input_joycon_sideways = false
 input_joycon_sideways_stick = false
+input_menu_combo = "PLUS+MINUS"
 
 [input_p1]
 a = ""

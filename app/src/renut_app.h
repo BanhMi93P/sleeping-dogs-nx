@@ -72,6 +72,8 @@ void RexSwitchApmApply(void);
 extern "C" const char *
 RexAppBuildStamp(void); // port 193 (TFU-nx's): src/build_stamp.cpp
 
+void RegisterSleepingDogsMenuRows(); // sleeping_dogs_graphics.cpp
+
 class RenutApp : public rex::ReXApp {
 public:
   RenutApp(rex::ui::WindowedAppContext &ctx, std::string_view name,
@@ -150,6 +152,7 @@ public:
     // blur-nx (2026-11-18, the user's request): the game menu. Attached for
     // good (its constructor adds it), it asks for no ImGui frame while closed
     // (WantsFrame), so the drawer builds none for it then.
+    RegisterSleepingDogsMenuRows();
     game_menu_ = std::make_unique<blur::GameMenuDialog>(
         drawer, config_path(), [this] { return runtime(); },
         [this] { return immediate_drawer(); });

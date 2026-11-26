@@ -311,19 +311,53 @@ plume::RenderComponentMapping SwizzleMapping(u32 swizzle, bool swap_red_blue,
   return plume::RenderComponentMapping(component(0), component(1), component(2), component(3));
 }
 
+// asura-nx (v1.0.0): on deko3d, a BC1-3 texture whose colour channels are gamma (and alpha not) sampled through an
+// sRGB view, the hardware's decode before filtering in place of the shader's after it (sRGB, not the Xenos
+// piecewise-linear curve the shader decodes). Off: the shader's decode, as before.
+REXCVAR_DEFINE_BOOL(asura_renut_hw_srgb, false, "Banjo/Renut",
+                    "From asura-nx: deko3d samples BC1-BC3 textures with gamma colour signs through an sRGB view and "
+                    "the shader leaves those channels alone (the sRGB curve, not the Xenos one). false: as before. "
+                    "Read at start")
+    .lifecycle(::rex::cvar::Lifecycle::kInitOnly);
+
+plume::RenderFormat SrgbFormatFor(plume::RenderFormat f) {
+  switch (f) {
+  case plume::RenderFormat::BC1_UNORM:
+    return plume::RenderFormat::BC1_UNORM_SRGB;
+  case plume::RenderFormat::BC2_UNORM:
+    return plume::RenderFormat::BC2_UNORM_SRGB;
+  case plume::RenderFormat::BC3_UNORM:
+    return plume::RenderFormat::BC3_UNORM_SRGB;
+  default:
+    return plume::RenderFormat::UNKNOWN;
+  }
+}
+
+bool WantHardwareSrgb(const TextureFetch &fetch, plume::RenderFormat host_format) {
+  static const bool on = REXCVAR_GET(asura_renut_hw_srgb);
+  return on && IsDeko3D() && banjo::renut_gpu::TextureSignsOn() &&
+         SrgbFormatFor(host_format) != plume::RenderFormat::UNKNOWN && fetch.Sign(0) == TextureSign::Gamma &&
+         fetch.Sign(1) == TextureSign::Gamma && fetch.Sign(2) == TextureSign::Gamma &&
+         fetch.Sign(3) != TextureSign::Gamma;
+}
+
 // The bindless slot of 't' seen through 'swizzle': its own view's when that is
-// the swizzle it was made with, else a view made for it (kept with 't').
-uint32_t SlotForSwizzle(HostTexture &t, u32 swizzle) {
-  if (swizzle == t.view_swizzle || !t.texture)
+// the swizzle it was made with, else a view made for it (kept with 't'); asura-nx: 'srgb', an sRGB view (kept
+// under the swizzle with bit 12 set). With srgb false exactly as before.
+uint32_t SlotForSwizzle(HostTexture &t, u32 swizzle, bool srgb = false) {
+  if ((!srgb && swizzle == t.view_swizzle) || !t.texture)
     return t.slot;
+  const u32 key = srgb ? ((swizzle & 0xFFFu) | 0x1000u) : swizzle;
   for (const HostTexture::SwizzleView &v : t.swizzle_views) {
-    if (v.swizzle == swizzle)
+    if (v.swizzle == key)
       return v.slot;
   }
   plume::RenderTextureViewDesc desc = t.view_desc;
+  if (srgb)
+    desc.format = SrgbFormatFor(t.host_format);
   desc.componentMapping = SwizzleMapping(swizzle, t.view_swap_red_blue, t.host_format);
   HostTexture::SwizzleView v;
-  v.swizzle = swizzle;
+  v.swizzle = key;
   v.view = t.texture->createTextureView(desc);
   if (!v.view)
     return t.slot;
@@ -684,6 +718,7 @@ bool Upload(HostTexture &t, const TextureFetch &fetch, bool defer_read) {
   // layer (StackedLayers) repeats its last one.
   const uint32_t slices = is_3d_data ? 1 : t.stacked ? StackedLayers(t) : t.depth;
   const uint32_t bs = t.info.block_size;
+  uint64_t total_upload_bytes = 0;  // deadpool-nx (deadpool_switch_profiler_counters)
   for (uint32_t level = 0; level < t.mip_levels; ++level) {
     const uint32_t w = std::max(1u, t.width >> level);
     const uint32_t h = std::max(1u, t.height >> level);
@@ -717,6 +752,7 @@ bool Upload(HostTexture &t, const TextureFetch &fetch, bool defer_read) {
       UploadAllocation staging = s.uploads[s.frame].Allocate(uint64_t(slice_pitch) * d, 512);
       if (!staging)
         return false;
+      total_upload_bytes += uint64_t(slice_pitch) * d;
       auto *dst = static_cast<uint8_t *>(staging.cpu);
       if (defer_read)
         g_pending_fills.push_back({t.info, fetch, src, blocks_w, blocks_h, d, dst, row_pitch, slice_pitch});
@@ -778,6 +814,7 @@ bool Upload(HostTexture &t, const TextureFetch &fetch, bool defer_read) {
     if (!was_zero)
       ++g_zero_marked;
   }
+  banjo::renut_gpu::NoteWorkloadTexUpload(total_upload_bytes);  // deadpool-nx (deadpool_switch_profiler_counters)
   return true;
 }
 
@@ -2284,7 +2321,9 @@ TextureBinding BindTextureLocked(u32 texture_va, const TextureFetch &device_fetc
     fx->slot_texture = !depth_source;  // banjo-nx (2026-10-27): RefreshBindingLocked's
   }
   binding.dimension = t.dimension;
-  binding.slot = SlotForSwizzle(t, swizzle);
+  const bool hw_srgb = WantHardwareSrgb(fetch, t.host_format);
+  binding.slot = SlotForSwizzle(t, swizzle, hw_srgb);
+  binding.hw_srgb = hw_srgb && binding.slot != t.slot;
   // banjo-nx (2026-10-19, banjo_deko3d_depth_handover): its content where it is.
   if (t.handed_from || t.held_current) {
     const uint32_t handed = DepthHandOverSlotLocked(

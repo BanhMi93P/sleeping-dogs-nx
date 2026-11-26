@@ -307,9 +307,11 @@ float renutPWLGammaToLinear(float gamma)
     const bool high = gamma >= 96.0 / 255.0;
     const float scale = select(high, select(gamma >= 192.0 / 255.0, 8.0 / 1024.0, 4.0 / 1024.0),
                                select(gamma >= 64.0 / 255.0, 2.0 / 1024.0, 1.0 / 1024.0));
+    const float scaled = select(high, select(gamma >= 192.0 / 255.0, 2040.0, 1020.0),
+                                select(gamma >= 64.0 / 255.0, 510.0, 255.0));
     const float offset = select(high, select(gamma >= 192.0 / 255.0, -1024.0, -256.0),
                                 select(gamma >= 64.0 / 255.0, -64.0, 0.0));
-    float value = gamma * (255.0 * 1024.0) * scale + offset;  // not "linear": an HLSL keyword
+    float value = gamma * scaled + offset;  // not "linear": an HLSL keyword
     value += trunc(value * scale);
     return value * (1.0 / 1023.0);
 }
@@ -352,7 +354,7 @@ float renutTextureScale(uint resourceDescriptorIndex)
            select(code == 2u, 1.5,
            select(code == 3u, 2.0,
            select(code == 4u, 3.0,
-           select(code == 5u, 4.0,
+           select(code == 5u, 0.5,
            select(code == 6u, 6.0,
            select(code == 7u, 4.0 / 3.0, 1.0)))))));
 }

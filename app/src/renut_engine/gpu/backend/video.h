@@ -225,9 +225,11 @@ struct VideoState {
   // Expands rectangle-list draws (pipeline.cpp); null without geometry shader
   // support, which leaves them drawn as triangle lists.
   std::unique_ptr<plume::RenderShader> rectangle_list_gs;
+  std::unique_ptr<plume::RenderShader> rectangle_list_noclip_gs;
   // Expands point-list draws into point sprites (pipeline.cpp); null like
   // rectangle_list_gs, which leaves them single-pixel points.
   std::unique_ptr<plume::RenderShader> point_sprite_gs;
+  std::unique_ptr<plume::RenderShader> point_sprite_noclip_gs;
 
   // Layout of the recompiled guest shaders (see pipeline.h).
   std::unique_ptr<plume::RenderPipelineLayout> draw_layout;

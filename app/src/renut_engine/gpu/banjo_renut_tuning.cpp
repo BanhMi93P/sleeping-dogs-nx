@@ -35,6 +35,7 @@
 
 #if REX_PLATFORM_SWITCH
 #include <pthread.h>
+#include <rex/sys_counters.h>  // deadpool-nx (deadpool_switch_profiler_counters): RexSwitchPerfAdd
 #include "profiler/switch_cpu_profiler.h"  // banjo-nx (2026-10-28): the A/B halves' CPU a frame
 #endif
 
@@ -310,14 +311,14 @@ REXCVAR_DEFINE_BOOL(banjo_renut_diag_null_ps, false, "Banjo/Diagnostics",
 // final composite pixel shader is in banjo_renut_smaa_after_ps (N&B's by default): a game that has not set its own runs
 // SMAA on no frame (the 10 s "SMAA ... frames" line says 0), and while SMAA is on the colour hand-over is off unless
 // sasrt_gpu_handover_with_smaa is on.
-REXCVAR_DEFINE_BOOL(banjo_renut_smaa, true, "Banjo/Enhancements",
+REXCVAR_DEFINE_BOOL(banjo_renut_smaa, false, "Banjo/Enhancements",
                     "SMAA 1x (2026-10-21, the user's request; Jimenez et al.'s SMAA, MIT: app/thirdparty/smaa): "
                     "anti-aliasing of the game's 3D image right after its final composite (a draw with one of the pixel "
                     "shaders of banjo_renut_smaa_after_ps), before the HUD is drawn over it, so the HUD and its text stay "
                     "as they are. A copy and three full-screen passes at the target's size (luma edges, blending "
                     "weights, neighbourhood blending; render/smaa.cpp); the in-run A/B target 19 measures its GPU time. "
-                    "It smooths the 3D image's edges: not the game's own picture. On by default in the base; a game "
-                    "lists its own composite in banjo_renut_smaa_after_ps, or SMAA runs on no frame");
+                    "It smooths the 3D image's edges: off by default in Sleeping Dogs (which runs native FXAA 3.11; "
+                    "toggleable live in the + / - menu).");
 REXCVAR_DEFINE_INT32(banjo_renut_smaa_quality, 1, "Banjo/Enhancements",
                      "banjo_renut_smaa's preset: 1 = SMAA's medium (8 search steps, no diagonal or corner detection), "
                      "2 = high (16 search steps, diagonal search of 8, corner rounding 25: smoother diagonals, more GPU "
@@ -326,10 +327,16 @@ REXCVAR_DEFINE_INT32(banjo_renut_smaa_quality, 1, "Banjo/Enhancements",
 REXCVAR_DEFINE_DOUBLE(banjo_renut_smaa_threshold, 0.1, "Banjo/Enhancements",
                       "banjo_renut_smaa's luma edge threshold (SMAA's presets: 0.15 low, 0.1 medium and high, 0.05 "
                       "ultra): lower finds more edges (and softens more texture detail)");
-REXCVAR_DEFINE_STRING(banjo_renut_smaa_after_ps, "981A6A58F2ABFA42", "Banjo/Enhancements",
+REXCVAR_DEFINE_STRING(banjo_renut_smaa_after_ps,
+                      "06A6BE17CB37DD97,0E581F1229F8FA17,12296FD42D93F370,177F8592618127EB,20EE7FE5B94FCE16,"
+                      "232C09D4C1F9013C,28AE67713736B619,2ADB4235306416D1,4D1872E9C999E1D3,60C864F97F90404B,"
+                      "6C6D1BB4C9D10689,7E19F5243B611232,871900001CE01D74,88C11E45423D5603,88D920C34882273F,"
+                      "98F5E29DF7CF2438,9D9BDBF2A328B8A1,ADA9022521A67762,BA67902C14F5DC0C,C20E660660F4333C,"
+                      "C612F55C85883640,D62159292326F169,DD1B8964E6AF3AD2,E3E73040C0C8E053,F6AFC53BDFF35643,"
+                      "FDE57D5779840A75",
+                      "Banjo/Enhancements",
                       "banjo_renut_smaa: pixel shaders (16-digit hex hashes, comma separated) whose draw is the frame's "
-                      "final composite; SMAA runs on its target right after it, once a frame. N&B: 981A6A58F2ABFA42, "
-                      "the bloom and depth-of-field composite before the HUD (emulator trace of 2026-10-21)");
+                      "final tonemap/composite before the HUD; SMAA and UI resolution scaling act right after it.");
 // banjo-nx (2026-10-21, internal resolution, the user's request; sa2-nx and Peggle 2 switch resolution by mode too).
 REXCVAR_DEFINE_INT32(banjo_renut_render_height_handheld, 720, "Banjo/Enhancements",
                      "NOT exact, the user's request (2026-10-21): on deko3d, the height of the 3D image in handheld mode: "
@@ -483,6 +490,11 @@ REXCVAR_DEFINE_BOOL(banjo_async_present, true, "Banjo/Enhancements",
                     "one: 2.7 ms a frame in tw2de_nx's heaviest stretch) are made by a helper thread, so the renderer's "
                     "feed thread records the next frame instead of waiting for the compositor's answers. The same calls "
                     "in the same order. false: on the presenting thread, as before");
+// deadpool-nx (2026-11-17, its checkpoint 8c90b5ca): StatsRenderThreadFrame and banjo_renut_tuning.h's NoteWorkload*.
+REXCVAR_DEFINE_BOOL(deadpool_switch_profiler_counters, false, "Banjo/Diagnostics",
+                    "deadpool-nx (a diagnostic): Renut's renderer counts a frame's draws, submits, resolves, texture "
+                    "uploads, uploaded MB and pipelines made for the Switch profiler's per-frame line. Read at start")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 // banjo-nx (2026-11-21): off on the Switch (the user, after console c41: with it the render thread +1.7 % a draw, the GPU
 // +1.65 % a draw, -2.3 % fps in Showdown Town; what it buys is input latency).
 REXCVAR_DEFINE_BOOL(banjo_deko3d_kick_submit, BANJO_SWITCH_DEFAULT(false, true), "Banjo/Enhancements",
@@ -970,9 +982,13 @@ int64_t SteadyMs() {
       .count();
 }
 
+std::atomic<uint64_t> g_workload_pipelines{0};  // deadpool-nx (deadpool_switch_profiler_counters)
+
 void NotePipelineBuilt() {
   g_pipelines_built.fetch_add(1, std::memory_order_relaxed);
   g_last_build_ms.store(SteadyMs(), std::memory_order_relaxed);
+  if (g_workload_on)
+    g_workload_pipelines.fetch_add(1, std::memory_order_relaxed);
 }
 
 // The A/B word (banjo_renut_ab); the header reads it inline.
@@ -1383,6 +1399,8 @@ void StatsGameFrame() {
     return;
   if (auto* core_log = ::rex::GetLoggerRaw(::rex::log::core());
       !core_log || !core_log->should_log(spdlog::level::info)) {
+    if (const std::string dd = ::renut::gpu::DroppedDrawsReport(); !dd.empty())  // halo3-nx: keep WARN on early-out
+      REXLOG_WARN("[renut] {}", dd);
     g_stats.total = {};
     g_stats.last_report = now;
     return;
@@ -1761,7 +1779,33 @@ void StatsGameFrame() {
   g_stats.last_report = now;
 }
 
+// deadpool-nx (2026-11-17, its checkpoint 8c90b5ca and v1.0.0): Switch profiler's per-frame line (5/7/9/14/15/16).
+WorkloadFrame g_workload_frame{};
+bool g_workload_on = false;
+
 void StatsRenderThreadFrame(double busy_ms) {
+  if (g_workload_on) {
+    const WorkloadFrame wf = g_workload_frame;
+    g_workload_frame = {};
+    const uint64_t pipelines = g_workload_pipelines.exchange(0, std::memory_order_relaxed);
+#if REX_PLATFORM_SWITCH
+    if (wf.draws)
+      RexSwitchPerfAdd(5, wf.draws);
+    if (wf.submits)
+      RexSwitchPerfAdd(7, wf.submits);
+    if (wf.resolves)
+      RexSwitchPerfAdd(9, wf.resolves);
+    if (wf.tex_uploads)
+      RexSwitchPerfAdd(14, wf.tex_uploads);
+    if (wf.upload_bytes)
+      RexSwitchPerfAdd(15, wf.upload_bytes);
+    if (pipelines)
+      RexSwitchPerfAdd(16, pipelines);
+#else
+    (void)wf;
+    (void)pipelines;
+#endif
+  }
   ControlNvkLocked();  // banjo_gpu_nvk_draw_contract (the Switch): requests and guards, once a frame
   int half, target;
   bool apply;
@@ -1973,6 +2017,7 @@ void CountDrawSource(int source, uint64_t draws) {
 
 void CountDrawnResolve() {
   Bump(g_resolves_drawn, 1);
+  NoteWorkloadResolve();
 }
 void CountSmaa() {
   Bump(g_smaa_runs, 1);
@@ -2688,6 +2733,7 @@ bool UploadCached() {
 }
 
 void BeforeDeviceCreated() {
+  g_workload_on = REXCVAR_GET(deadpool_switch_profiler_counters);
   renut::gpu::native::g_touch_compare = REXCVAR_GET(banjo_renut_touch_compare);  // banjo-nx (2026-10-26)
   renut::gpu::native::g_tags_apart = REXCVAR_GET(banjo_renut_tags_apart);
   // The two rules outside the enhancement table (no master switch), stated once.

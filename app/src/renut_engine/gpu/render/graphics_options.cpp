@@ -18,6 +18,16 @@ REXCVAR_DEFINE_STRING(renut_shadow_resolution, "Resolution", "Nuts&Bolts/Graphic
                       "renut_resolution; 1x is the console's; 2x, 3x and 4x are sharper.")
     .allowed({"Resolution", "1x", "2x", "3x", "4x"});
 
+REXCVAR_DEFINE_STRING(sd_env_shadow_scale, "1.0x", "SleepingDogs/Graphics",
+                      "Environment/Sun shadow map resolution scale (CascadeTarget 960x960): "
+                      "0.5x, 0.67x, 1.0x (Stock Xbox 360), 1.33x.")
+    .allowed({"0.5x", "0.67x", "1.0x", "1.33x"});
+
+REXCVAR_DEFINE_STRING(sd_char_shadow_scale, "1.0x", "SleepingDogs/Graphics",
+                      "Character/NPC & spot shadow map resolution scale (SingleShadowTarget 768x768): "
+                      "0.5x, 0.67x, 1.0x (Stock Xbox 360), 1.33x.")
+    .allowed({"0.5x", "0.67x", "1.0x", "1.33x"});
+
 REXCVAR_DEFINE_STRING(renut_ambient_occlusion, "Half", "Nuts&Bolts/Graphics",
                       "Ambient occlusion (SSAO) resolution: Half the screen's, as on the console, "
                       "or Full.")
@@ -128,14 +138,25 @@ constexpr u32 kAmbientOcclusionEdramBase = 1864;
 // The game's screen height (widescreen.h).
 constexpr u32 kGuestScreenHeight = 720;
 
-bool IsShadowMap(const d3d::SurfaceDesc &desc, u32 width, u32 height) {
+enum class ShadowKind { kNone, kEnv, kChar, kGeneric };
+
+ShadowKind ClassifyShadowMap(const d3d::SurfaceDesc &desc, u32 width, u32 height) {
   if (width != height)
-    return false;
-  if ((u32(desc.Format) & 0x3F) == kFormatD24S8)
-    return width == 512 || width == 768 || width == 1024;
+    return ShadowKind::kNone;
+  if ((u32(desc.Format) & 0x3F) == kFormatD24S8) {
+    if (width == 960)
+      return ShadowKind::kEnv;
+    if (width == 768)
+      return ShadowKind::kChar;
+    if (width == 512 || width == 1024)
+      return ShadowKind::kGeneric;
+    return ShadowKind::kNone;
+  }
   // The local lights' depth, converted for their atlas.
-  return !d3d::IsDepthFormat(desc.Format) && width == 512 &&
-         GpuColorFormat((u32(desc.ColorInfo) >> 16) & 0xF) == GpuColorFormat::Fmt16_16_Float;
+  if (!d3d::IsDepthFormat(desc.Format) && width == 512 &&
+      GpuColorFormat((u32(desc.ColorInfo) >> 16) & 0xF) == GpuColorFormat::Fmt16_16_Float)
+    return ShadowKind::kGeneric;
+  return ShadowKind::kNone;
 }
 
 bool IsAmbientOcclusion(const d3d::SurfaceDesc &desc, u32 width, u32 height) {
@@ -169,25 +190,45 @@ bool IsLowPrecisionPostTarget(const d3d::SurfaceDesc &desc) {
 struct Latched {
   bool shadow_follows_resolution = true;
   RenderScale shadow_scale;
+  RenderScale sd_env_shadow_scale;
+  RenderScale sd_char_shadow_scale;
   bool full_ambient_occlusion = false;
   uint32_t min_anisotropy = 1;
   bool high_precision_post = true;
 };
 Latched g_latched;
 
+RenderScale ParseSdShadowScale(const std::string &value) {
+  RenderScale out;
+  if (value == "0.5x") {
+#if defined(PLUME_DEKO3D)
+    RenderScale::SetRatio(5, 1, 2);
+    out.code = 5;
+#else
+    RenderScale::FromRatio(2, 3, out);
+#endif
+  } else if (value == "0.67x") {
+    RenderScale::FromRatio(2, 3, out);
+  } else if (value == "1.33x") {
+    RenderScale::FromRatio(4, 3, out);
+  }
+  return out;
+}
+
 } // namespace
 
-void LatchGraphicsOptionsLocked() {
+bool LatchGraphicsOptionsLocked() {
+  static bool s_initialized = false;
+  static Latched s_prev;
+
   const std::string &shadows = REXCVAR_GET(renut_shadow_resolution);
   g_latched.shadow_follows_resolution = shadows == "Resolution" || shadows.empty();
   g_latched.shadow_scale = {};
   if (!g_latched.shadow_follows_resolution)
     RenderScale::FromRatio(uint32_t(std::atoi(shadows.c_str())), 1, g_latched.shadow_scale);
+  g_latched.sd_env_shadow_scale = ParseSdShadowScale(REXCVAR_GET(sd_env_shadow_scale));
+  g_latched.sd_char_shadow_scale = ParseSdShadowScale(REXCVAR_GET(sd_char_shadow_scale));
   g_latched.full_ambient_occlusion = REXCVAR_GET(renut_ambient_occlusion) == "Full";
-  // banjo-nx (2026-10-18): deko3d draws every target at the console's scale (its shaders are made for 1x, pass scale1
-  // of tools/deko3d_glsl_opt.py): shadow maps follow the resolution (1x) and the ambient occlusion is the game's.
-  // banjo-nx (2026-10-21, internal resolution): the 3D image at 648p or 900p (and the menus at 1080p docked): the shadow
-  // maps stay at the console's size (1x, the game's shadows; not 0.9x), the ambient occlusion the game's.
   if (IsDeko3D()) {
     g_latched.shadow_follows_resolution = false;
     g_latched.shadow_scale = {};
@@ -196,6 +237,16 @@ void LatchGraphicsOptionsLocked() {
   const int anisotropy = std::atoi(REXCVAR_GET(renut_anisotropic_filtering).c_str());
   g_latched.min_anisotropy = anisotropy >= 2 ? uint32_t(anisotropy) : 1;
   g_latched.high_precision_post = REXCVAR_GET(renut_post_process_precision) != "Game";
+
+  const bool changed = s_initialized &&
+                       (s_prev.sd_env_shadow_scale.code != g_latched.sd_env_shadow_scale.code ||
+                        s_prev.sd_char_shadow_scale.code != g_latched.sd_char_shadow_scale.code ||
+                        s_prev.shadow_scale.code != g_latched.shadow_scale.code ||
+                        s_prev.shadow_follows_resolution != g_latched.shadow_follows_resolution ||
+                        s_prev.high_precision_post != g_latched.high_precision_post);
+  s_prev = g_latched;
+  s_initialized = true;
+  return changed;
 }
 
 RenderScale SurfaceRenderScale(const d3d::SurfaceDesc &desc, RenderScale resolution) {
@@ -203,8 +254,20 @@ RenderScale SurfaceRenderScale(const d3d::SurfaceDesc &desc, RenderScale resolut
     return resolution;  // multisampled: the scene's
   const u32 width = d3d::SurfaceWidth(desc.Size);
   const u32 height = d3d::SurfaceHeight(desc.Size);
-  if (IsShadowMap(desc, width, height))
-    return g_latched.shadow_follows_resolution ? resolution : g_latched.shadow_scale;
+  switch (ClassifyShadowMap(desc, width, height)) {
+    case ShadowKind::kEnv:
+      if (g_latched.sd_env_shadow_scale.code != 0)
+        return g_latched.sd_env_shadow_scale;
+      return g_latched.shadow_follows_resolution ? resolution : g_latched.shadow_scale;
+    case ShadowKind::kChar:
+      if (g_latched.sd_char_shadow_scale.code != 0)
+        return g_latched.sd_char_shadow_scale;
+      return g_latched.shadow_follows_resolution ? resolution : g_latched.shadow_scale;
+    case ShadowKind::kGeneric:
+      return g_latched.shadow_follows_resolution ? resolution : g_latched.shadow_scale;
+    case ShadowKind::kNone:
+      break;
+  }
   if (g_latched.full_ambient_occlusion && IsAmbientOcclusion(desc, width, height))
     return resolution.Times(2);
   if (IsPostProcessBuffer(desc, width, height))

@@ -53,6 +53,12 @@ REXCVAR_DEFINE_BOOL(banjo_renut_capture_batches, true, "Banjo/Enhancements",
                     "the pool, and the render thread gives them back, 32 at a time instead of one lock of the pool's "
                     "per draw on each thread. Off: one at a time")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// deadpool-nx (2026-11-17, its checkpoint 8c90b5ca): CapturePool::Give below.
+REXCVAR_DEFINE_BOOL(deadpool_capture_binding_reset, true, "Banjo/Enhancements",
+                    "deadpool-nx (a fix): a capture given back to the pool forgets its shader binding (halo3-nx's "
+                    "banjo_renut_recorded_binds), so one given back without being drawn cannot apply that binding at "
+                    "the next draw, clear or resolve made from it. false: kept, the base's")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 // bangaio-nx (2026-10-29): see CapturePool::Keeps.
 REXCVAR_DEFINE_BOOL(banjo_renut_small_captures, true, "Banjo/Enhancements",
                     "Renut's renderer (banjo_renut_capture_pool): a delta is written into the chain's own scratch and "
@@ -68,6 +74,13 @@ REXCVAR_DEFINE_BOOL(banjo_renut_delta_masks, true, "Banjo/Enhancements",
                     "three runs), then visits only those (1.1 a draw), instead of a reduction, a move to a register and "
                     "a branch per chunk (65 % of CaptureDelta, 18 % of the game thread in the v4 console storm). The "
                     "same chunks. In-run A/B target 81 (73 in bangaio-nx)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// deadpool-nx (2026-11-17, its checkpoint 8c90b5ca): CopyDeltaChunk, CaptureDelta, DeviceForDraw, PrefetchDeltaLines.
+REXCVAR_DEFINE_BOOL(deadpool_delta_copies, true, "Banjo/Enhancements",
+                    "deadpool-nx (exact): a delta's short chunk is copied as fixed-size overlapping copies and its "
+                    "constant groups 64 bytes at a time (inline, not a call of the run's size), on the game thread and "
+                    "the render thread; PrefetchDeltaLines primes one line in four of the guest device's compared runs "
+                    "and none of the shadow, and only when the chain is on this device. false: the base's")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 // bangaio-nx (2026-10-29, v6): see PrefetchDeltaLines.
 REXCVAR_DEFINE_BOOL(banjo_renut_delta_prefetch, true, "Banjo/Enhancements",
@@ -253,6 +266,9 @@ public:
       capture->vertices.clear();
       capture->indices.clear();
       capture->narrowed = false;  // blur-nx (2026-11-13, #13)
+      static const bool binding_reset = REXCVAR_GET(deadpool_capture_binding_reset);
+      if (binding_reset)
+        capture->binding = 0;  // deadpool-nx: an undrawn capture's LastBindingOf answer
       capture->held = HeldBytes(*capture);  // its lines are this thread's now: not read again under the lock
       if (CaptureBatchesOn() && render_thread) {
         std::vector<DrawCapture *> &given = render_given_;
@@ -459,6 +475,34 @@ inline bool ShortChunkDiffers(const u8 *a, const u8 *b, u32 size) {
   for (; k < size; ++k)
     diff |= u8(a[k] ^ b[k]);
   return diff != 0;
+}
+// deadpool-nx (deadpool_delta_copies): a short chunk (under 64 bytes) as fixed-size copies, the last overlapping the one
+// before it, which the compiler keeps inline (a variable-size memcpy is a call).
+inline void ShortChunkCopy(u8 *dst, const u8 *src, u32 size) {
+  if (size >= 16) {
+    u32 k = 0;
+    for (; k + 16 <= size; k += 16)
+      std::memcpy(dst + k, src + k, 16);
+    if (k < size)
+      std::memcpy(dst + size - 16, src + size - 16, 16);
+    return;
+  }
+  if (size >= 8) {
+    std::memcpy(dst, src, 8);
+    std::memcpy(dst + size - 8, src + size - 8, 8);
+    return;
+  }
+  if (size >= 4) {
+    std::memcpy(dst, src, 4);
+    std::memcpy(dst + size - 4, src + size - 4, 4);
+    return;
+  }
+  for (u32 k = 0; k < size; ++k)
+    dst[k] = src[k];
+}
+inline bool DeltaCopiesOn() {
+  static const bool on = REXCVAR_GET(deadpool_delta_copies);
+  return on;
 }
 constexpr DeltaRuns kDeltaAllRuns = MakeDeltaRuns(kDeltaAllChunks);
 constexpr DeltaRuns kDeltaReadRuns = MakeDeltaRuns(kDeltaReadChunks);
@@ -673,6 +717,8 @@ const u8 *DeviceForDraw(const DrawCapture &capture) {
         // Whole chunks as a fixed-size copy, which stays inline.
         if (size == kDeltaUnitBytes)
           std::memcpy(g_delta_device + DeltaChunkOffset(i), from, kDeltaUnitBytes);
+        else if (DeltaCopiesOn())
+          ShortChunkCopy(g_delta_device + DeltaChunkOffset(i), from, size);  // deadpool-nx
         else
           std::memcpy(g_delta_device + DeltaChunkOffset(i), from, size);
         from += size;
@@ -680,6 +726,12 @@ const u8 *DeviceForDraw(const DrawCapture &capture) {
     }
     for (const auto [dirty, base] : {std::pair{h.vs, kDeltaVertexF}, std::pair{h.ps, kDeltaPixelF}}) {
       ForEachGroupRun(dirty, [&](u32 first, u32 count) {
+        if (DeltaCopiesOn()) {  // deadpool-nx: a fixed-size copy a group
+          u8 *dst = g_delta_device + base + first * kDeltaUnitBytes;
+          for (u32 k = 0; k < count; ++k, dst += kDeltaUnitBytes, from += kDeltaUnitBytes)
+            std::memcpy(dst, from, kDeltaUnitBytes);
+          return;
+        }
         const u32 bytes = count * kDeltaUnitBytes;
         std::memcpy(g_delta_device + base + first * kDeltaUnitBytes, from, bytes);
         from += bytes;
@@ -955,6 +1007,9 @@ DrawCapture *CaptureDelta(u32 device_va, const DrawCall &call) {
       if (size == kDeltaUnitBytes) {
         std::memcpy(c.shadow + at, bytes + at, kDeltaUnitBytes);
         std::memcpy(to, bytes + at, kDeltaUnitBytes);
+      } else if (DeltaCopiesOn()) {  // deadpool-nx
+        ShortChunkCopy(c.shadow + at, bytes + at, size);
+        ShortChunkCopy(to, bytes + at, size);
       } else {
         std::memcpy(c.shadow + at, bytes + at, size);
         std::memcpy(to, bytes + at, size);
@@ -989,6 +1044,12 @@ DrawCapture *CaptureDelta(u32 device_va, const DrawCall &call) {
     }
     for (const auto [dirty, base] : {std::pair{vs, kDeltaVertexF}, std::pair{ps, kDeltaPixelF}}) {
       ForEachGroupRun(dirty, [&](u32 first, u32 count) {
+        if (DeltaCopiesOn()) {  // deadpool-nx: a fixed-size copy a group
+          const u8 *src = bytes + base + first * kDeltaUnitBytes;
+          for (u32 k = 0; k < count; ++k, to += kDeltaUnitBytes, src += kDeltaUnitBytes)
+            std::memcpy(to, src, kDeltaUnitBytes);
+          return;
+        }
         const u32 group_bytes = count * kDeltaUnitBytes;
         std::memcpy(to, bytes + base + first * kDeltaUnitBytes, group_bytes);
         to += group_bytes;
@@ -1092,6 +1153,18 @@ void PrefetchDeltaLines(u32 device_va) {
   if (!device)
     return;
   const DeltaRuns &runs = DeltasNarrowOn() ? kDeltaReadRuns : kDeltaAllRuns;
+  if (DeltaCopiesOn()) {
+    // deadpool-nx (deadpool_delta_copies): nothing when the chain's device is another (CaptureDelta rebases: no
+    // compare); one line in four of the guest's runs (the hardware's stream prefetch takes the lines between).
+    if (g_delta.device.load(std::memory_order_relaxed) != reinterpret_cast<const d3d::Device *>(device))
+      return;
+    for (u32 r = 0; r < runs.count; ++r) {
+      const u32 at = DeltaChunkOffset(runs.run[r].first);
+      for (u32 k = 0; k < runs.run[r].count; k += 4)
+        __builtin_prefetch(device + at + k * kDeltaUnitBytes);
+    }
+    return;
+  }
   for (u32 r = 0; r < runs.count; ++r) {
     const u32 at = DeltaChunkOffset(runs.run[r].first);
     for (u32 k = 0; k < runs.run[r].count; ++k) {
