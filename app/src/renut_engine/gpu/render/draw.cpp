@@ -9743,7 +9743,7 @@ FetchSpec FetchSpecWords(const SharedConstants &sc, const ShaderRecord &vs,
 bool FetchSpecDiffers(const PipelineKey &key, const FetchSpec &s) {
   // banjo-nx (2026-11-21): inline (a memcmp call at every fast draw before)
   return key.tess_kind != s.kind || !SameBytes<16>(key.fetch_types, s.types) ||
-         !SameBytes<20>(key.fetch_types_hi, s.types + 4);
+         !SameBytes<16>(key.fetch_types_hi, s.types + 4) || key.fetch_types_hi[4] != s.types[8];
 }
 
 // sasrt-nx (2026-11-08, sasrt_gpu_clip_spec; the second GPU round):
@@ -13365,7 +13365,7 @@ uint64_t RenderStateIdWaysLocked(const u32 rs[20], const u32 sig[8], u32 set,
   ++g_rs_id_new;
   e.tag = tag;
   std::memcpy(e.rs, rs, sizeof(e.rs));
-  std::memcpy(e.targets, sig, sizeof(sig));
+  std::memcpy(e.targets, sig, sizeof(e.targets));
   e.id = ++g_rs_next_id;
   return e.id;
 }
@@ -13425,13 +13425,13 @@ uint64_t RenderStateIdLocked(const u32 rs[20], const Targets &t) {
     return RenderStateIdWaysLocked(rs, sig, way_set, way_tag);
   RenderStateIdEntry &e = g_rs_ids[slot];
   if (e.id && SameBytes<sizeof(e.rs)>(e.rs, rs) &&
-      SameBytes<sizeof(sig)>(e.targets, sig)) {
+      SameBytes<sizeof(e.targets)>(e.targets, sig)) {
     ++g_rs_id_hits;
     return e.id;
   }
   ++g_rs_id_new;
   std::memcpy(e.rs, rs, sizeof(e.rs));
-  std::memcpy(e.targets, sig, sizeof(sig));
+  std::memcpy(e.targets, sig, sizeof(e.targets));
   e.id = ++g_rs_next_id;
   return e.id;
 }
