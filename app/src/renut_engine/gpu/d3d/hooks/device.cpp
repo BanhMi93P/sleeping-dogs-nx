@@ -96,7 +96,7 @@ using namespace renut::gpu;
 // Kernel exports the device code uses.
 // katamari-nx: Beautiful Katamari's GetCurrentThreadId is sub_824C1C10 (`lwz r11,256(r13); lwz r3,332(r11); blr`,
 // N&B's rex_GetCurrentThreadId 0x8220F1E0 byte for byte).
-REX_IMPORT(__imp__sub_82255540, GuestGetCurrentThreadId, u32());  // Sleeping Dogs TU1 GetCurrentThreadId
+REX_IMPORT(__imp__sub_822448E8, GuestGetCurrentThreadId, u32());  // Sleeping Dogs Base 0.0.0.12 GetCurrentThreadId
 REX_IMPORT(__imp__RtlInitializeCriticalSection, RtlInitializeCriticalSection, void(u32));
 REX_IMPORT(__imp__KeQueryPerformanceFrequency, KeQueryPerformanceFrequency, u32());
 REX_IMPORT(__imp__KeGetCurrentProcessType, KeGetCurrentProcessType, u32());
@@ -116,7 +116,7 @@ constexpr u32 kRingSinkGuaranteeMargin = 256u << 10;
 // circle: nothing reads it either.
 constexpr u32 kRingDataSize = 1u << 20;
 
-// CDevice-private state Direct3D_CreateDevice (Sleeping Dogs XDK 21076, 0x82BD4580) sets up, as byte
+// CDevice-private state Direct3D_CreateDevice (Sleeping Dogs XDK 21076, 0x82BB8C10) sets up, as byte
 // offsets into the device allocation.
 // Byte whose 0x80 bit marks a device without GPU hardware (its device-type-2
 // path sets it); D3D's code skips hardware work for it.
@@ -139,7 +139,7 @@ constexpr u32 kDeviceOffsetsMinusOne[] = {21968, 21972, 15340};
 constexpr u32 kDeviceTypeNoHardware = 2;
 // Copied from the global qword at kGlobalQwordVa into every device.
 constexpr u32 kDeviceOffsetGlobalQword = 11008;
-constexpr u32 kGlobalQwordVa = 0x82FCC160;
+constexpr u32 kGlobalQwordVa = 0x82F56C60;
 // Hardware-path fields: two critical sections, QueryPerformanceFrequency and
 // its reciprocal as floats, and 41 words set to -1.
 constexpr u32 kDeviceOffsetCriticalSection0 = 15348;
@@ -1050,7 +1050,7 @@ void D3DDevice_InsertCallback_hook(u32 device, u32 /*type*/, u32 callback, u32 c
 
 constexpr u32 kDeviceOffsetReferenceCount = 0x3C;
 constexpr u32 kDeviceOffsetOwnerThread = 0x2A88;
-constexpr u32 kDeviceCapsVa = 0x820FA238;  // Sleeping Dogs TU1 D3DCAPS9 (D3DDevice_GetDeviceCaps 0x82BE2550)
+constexpr u32 kDeviceCapsVa = 0x820F6098;  // Sleeping Dogs Base 0.0.0.12 D3DCAPS9 (D3DDevice_GetDeviceCaps 0x82BC6BE0)
 constexpr u32 kDeviceCapsSize = 0x130;
 constexpr u32 kFusionVa = 0;      // non-zero on a Fusion GPU
 
@@ -1362,9 +1362,9 @@ void SetFence(u32 device_va) {
 // Sleeping Dogs device, ring, sync, fence & query hooks (XDK 21076)
 // ---------------------------------------------------------------------------
 
-REX_EXTERN(__imp__sub_82BD4580);  // Direct3D_CreateDevice, the original
-REX_EXTERN(__imp__sub_82BE81F0);  // D3D::InitializePresentationParameters (CDevice*, D3DPRESENT_PARAMETERS*)
-REX_EXTERN(__imp__sub_82BE7820);  // D3D::InitializeApiState (CDevice*)
+REX_EXTERN(__imp__sub_82BB8C10);  // Direct3D_CreateDevice, the original
+REX_EXTERN(__imp__sub_82BCC880);  // D3D::InitializePresentationParameters (CDevice*, D3DPRESENT_PARAMETERS*)
+REX_EXTERN(__imp__sub_82BCBEB0);  // D3D::InitializeApiState (CDevice*)
 
 namespace {
 
@@ -1394,7 +1394,7 @@ void SdCreateDevice(PPCContext &ctx, uint8_t *base) {
   // Create Sleeping Dogs' no-hardware device using its own CreateDevice so all XDK 21076
   // private structures are initialized natively.
   ctx.r4.u64 = kDeviceTypeNoHardware;
-  __imp__sub_82BD4580(ctx, base);
+  __imp__sub_82BB8C10(ctx, base);
   if (ctx.r3.u32 != 0)
     return;
   const u32 device_va = LoadGuestU32(out_va);
@@ -1405,7 +1405,7 @@ void SdCreateDevice(PPCContext &ctx, uint8_t *base) {
   }
   u8 *bytes = d.bytes;
   // Initialize the intrusive callback/query list head skipped by the NoHardware path
-  // so CreateQuery (0x82BE4A68) / InsertCallback never dereference null.
+  // so CreateQuery (0x82BCF0F8) / InsertCallback never dereference null.
   bytes[0x5F8C] = 0;
   WriteU32(bytes, 0x5F90, 0);
   WriteU32(bytes, 0x5F94, device_va + 0x5F94);
@@ -1433,7 +1433,7 @@ void SdCreateDevice(PPCContext &ctx, uint8_t *base) {
     if (present_parameters) {
       ctx.r3.u64 = device_va;
       ctx.r4.u64 = present_parameters;
-      __imp__sub_82BE81F0(ctx, base);
+      __imp__sub_82BCC880(ctx, base);
       if (!ctx.r3.u32) {
         RGPU_ERROR("Direct3D_CreateDevice: InitializePresentationParameters failed");
         ctx.r3.u64 = kE_OUTOFMEMORY;
@@ -1441,7 +1441,7 @@ void SdCreateDevice(PPCContext &ctx, uint8_t *base) {
       }
     }
     ctx.r3.u64 = device_va;
-    __imp__sub_82BE7820(ctx, base);
+    __imp__sub_82BCBEB0(ctx, base);
     native::RewindRing(d);
     bytes[kDeviceOffsetFlags2] &= u8(~kDeviceFlagImmediateFences);
     Video::SetGuestDevice(device_va);
@@ -1469,29 +1469,29 @@ void D3DDevice_BlockUntilIdle_hook(u32 device_va) {
 
 }  // namespace
 
-SD_RENUT_HOOK_RAW(sub_82BD4580) {  // Direct3D_CreateDevice
+SD_RENUT_HOOK_RAW(sub_82BB8C10) {  // Direct3D_CreateDevice
   SdCreateDevice(ctx, base);
 }
-SD_RENUT_HOOK(sub_82BD87C8, SdSynchronizeToPresentationInterval_hook);  // D3D_SynchronizeToPresentationInterval
-SD_RENUT_HOOK_RAW(sub_82BD8C80) {  // D3DDevice_SynchronizeToPresentationInterval
+SD_RENUT_HOOK(sub_82BBCE58, SdSynchronizeToPresentationInterval_hook);  // D3D_SynchronizeToPresentationInterval
+SD_RENUT_HOOK_RAW(sub_82BBD310) {  // D3DDevice_SynchronizeToPresentationInterval
   SdSynchronizeToPresentationInterval_hook(ctx.r3.u32, 0);
 }
-SD_RENUT_HOOK(sub_82BDCF18, KickOff_hook);                            // CDevice::KickOff
-SD_RENUT_HOOK(sub_82BDCBD8, KickOff_hook);                            // CDevice::KickOffSegment
-SD_RENUT_HOOK(sub_82BDBE38, KickOffSegment_hook);                     // CDevice::BeginRingSegment
-SD_RENUT_HOOK(sub_82BDD150, BeginRingBig_hook);                       // CDevice::BeginRingBig
-SD_RENUT_HOOK(sub_82BDB908, RingBufferDeviceAllocate_hook);           // D3D::RingBufferDeviceAllocate
-SD_RENUT_HOOK(sub_82BDBD50, AllocateInlineData_hook);                 // CDevice::AllocateInlineData
-SD_RENUT_HOOK(sub_82BDD298, D3DDevice_SetRingBufferParameters_hook);  // D3DDevice_SetRingBufferParameters
-SD_RENUT_HOOK(sub_82BD8C88, D3DDevice_Swap_hook);                     // D3DDevice_Swap
-SD_RENUT_HOOK(sub_82BDBB38, BlockOnFence_hook);                       // CDevice::BlockOnFence
-SD_RENUT_HOOK(sub_82BD3D60, CBlocker_Check_hook);                     // CBlocker::Check
-SD_RENUT_HOOK(sub_82BDD058, IsFencePending_hook);                     // D3DDevice_IsFencePending
-SD_RENUT_HOOK(sub_82BDD240, D3DDevice_InsertCallback_hook);           // D3DDevice_InsertCallback
-SD_RENUT_HOOK(sub_82BDD1C8, D3DDevice_BlockUntilIdle_hook);           // D3DDevice_BlockUntilIdle
-SD_RENUT_HOOK(sub_82BE2550, D3DDevice_GetDeviceCaps_hook);            // D3DDevice_GetDeviceCaps
+SD_RENUT_HOOK(sub_82BC15A8, KickOff_hook);                            // CDevice::KickOff
+SD_RENUT_HOOK(sub_82BC1268, KickOff_hook);                            // CDevice::KickOffSegment
+SD_RENUT_HOOK(sub_82BC04C8, KickOffSegment_hook);                     // CDevice::BeginRingSegment
+SD_RENUT_HOOK(sub_82BC17E0, BeginRingBig_hook);                       // CDevice::BeginRingBig
+SD_RENUT_HOOK(sub_82BBFF98, RingBufferDeviceAllocate_hook);           // D3D::RingBufferDeviceAllocate
+SD_RENUT_HOOK(sub_82BC03E0, AllocateInlineData_hook);                 // CDevice::AllocateInlineData
+SD_RENUT_HOOK(sub_82BC1928, D3DDevice_SetRingBufferParameters_hook);  // D3DDevice_SetRingBufferParameters
+SD_RENUT_HOOK(sub_82BBD318, D3DDevice_Swap_hook);                     // D3DDevice_Swap
+SD_RENUT_HOOK(sub_82BC01C8, BlockOnFence_hook);                       // CDevice::BlockOnFence
+SD_RENUT_HOOK(sub_82BB83F0, CBlocker_Check_hook);                     // CBlocker::Check
+SD_RENUT_HOOK(sub_82BC16E8, IsFencePending_hook);                     // D3DDevice_IsFencePending
+SD_RENUT_HOOK(sub_82BC18D0, D3DDevice_InsertCallback_hook);           // D3DDevice_InsertCallback
+SD_RENUT_HOOK(sub_82BC1858, D3DDevice_BlockUntilIdle_hook);           // D3DDevice_BlockUntilIdle
+SD_RENUT_HOOK(sub_82BC6BE0, D3DDevice_GetDeviceCaps_hook);            // D3DDevice_GetDeviceCaps
 
-SD_RENUT_HOOK_RAW(sub_82BE3200) {  // IDirect3DQuery9::Issue
+SD_RENUT_HOOK_RAW(sub_82BC7890) {  // IDirect3DQuery9::Issue
   const u32 query_va = ctx.r3.u32;
   const u32 flags = ctx.r4.u32;
   if (query_va) {

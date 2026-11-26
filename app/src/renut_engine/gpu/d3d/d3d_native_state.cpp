@@ -1368,8 +1368,8 @@ void InvalidateConstantsAndWait(Device device) {
 namespace {
 
 // Per D3DFORMAT (low 6 bits) its format description; 0xF00 marks a float
-// depth format (Sleeping Dogs TU1: 0x82008898).
-constexpr u32 kFormatTable = 0x82008898;
+// depth format (Sleeping Dogs Base 0.0.0.12: 0x82008868).
+constexpr u32 kFormatTable = 0x82008868;
 // The register packets between RB_COPY_CONTROL and RB_COPY_DEST_INFO.
 constexpr u32 kCopyControl = 0x2A18;
 constexpr u32 kCopyDestInfo = 0x2A24;

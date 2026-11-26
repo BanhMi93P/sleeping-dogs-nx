@@ -101,7 +101,8 @@ if(NOT TARGET rexglue_switch_startup)
         "LINKER:--wrap=armDCacheClean,--wrap=nwindowQueueBuffer,--wrap=bqDequeueBuffer"
         # renut-ultimate (2026-11-16, port 145): async present (switch_perf.cpp, banjo_async_present).
         "LINKER:--wrap=nwindowDequeueBuffer"
-        "LINKER:--wrap=svcSleepThread,--wrap=svcSetThreadCoreMask")
+        "LINKER:--wrap=svcSleepThread,--wrap=svcSetThreadCoreMask"
+        "LINKER:--wrap=pthread_key_create,--wrap=pthread_key_delete,--wrap=pthread_getspecific,--wrap=pthread_setspecific,--wrap=threadExit")
 endif()
 
 function(rexglue_switch_configure_target target_name)

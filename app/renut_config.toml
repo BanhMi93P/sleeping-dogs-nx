@@ -1,4 +1,4 @@
-# Sleeping_Dogs-nx (Sleeping Dogs TU1, title 53510811, XDK 2.0.21076.16384) - ReXGlue codegen configuration.
+# Sleeping_Dogs-nx (Sleeping Dogs Base 0.0.0.12, title 53510811, XDK 2.0.21076.16384) - ReXGlue codegen configuration.
 # The project keeps banjo-nx's internal name "renut" (generated/renut_*.h, the renut / renut_recomp targets,
 # out/renut_image.bin) so banjo-nx's CMake, post-codegen passes and renderer glue work unchanged; the NRO and the SD
 # folder are Sleeping_Dogs-nx (docs/Sleeping_Dogs-nx-notes.md).
@@ -60,11 +60,11 @@ elide_lr_stores = false
 non_argument_as_local = false
 non_argument_as_local_keep = []
 
-# setjmp / longjmp for Sleeping Dogs TU1 (0.0.1.12), verified via tools/ppc_dis.py on out/renut_image.bin:
-#   setjmp  0x82C2B7E0 (hook check + stfd f14..f31 / std r13..r31 into r3)
-#   longjmp 0x82C2B4C0 (mflr + stack frame + RtlUnwind + lfd f14..f31 from r7)
-setjmp_address = 0x82C2B7E0
-longjmp_address = 0x82C2B4C0
+# setjmp / longjmp for Sleeping Dogs Base (0.0.0.12), verified on temp/base_image.bin:
+#   setjmp  0x82C0FEB0 (hook check + stfd f14..f31 / std r13..r31 into r3)
+#   longjmp 0x82C0FB90 (mflr + stack frame + RtlUnwind + lfd f14..f31 from r7)
+setjmp_address = 0x82C0FEB0
+longjmp_address = 0x82C0FB90
 
 project_name = "renut"
 file_path = "assets/default.xex"

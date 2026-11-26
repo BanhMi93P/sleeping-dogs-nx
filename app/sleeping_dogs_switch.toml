@@ -20,7 +20,7 @@ user_language = 1
 license_mask = 4294967295
 
 # Enable DLC packages placed in dlc/.
-dlc_enabled = true
+dlc_enabled = false
 
 # On-screen FPS counter & 2-window Profiler HUD (toggleable live in + / - menu).
 banjo_show_fps = false

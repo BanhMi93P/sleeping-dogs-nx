@@ -14,7 +14,7 @@
 #include <condition_variable>
 #include <forward_list>
 #include <mutex>
-#include <stop_token>
+#include <thread>
 
 #include <rex/assert.h>
 #include <rex/thread.h>
@@ -39,22 +39,26 @@ class TimerQueue {
 
  public:
   TimerQueue() {
-    dispatch_thread_ =
-        std::jthread([this](std::stop_token stop_token) { TimerThreadMain(stop_token); });
+    dispatch_thread_ = std::thread([this]() { TimerThreadMain(); });
   }
 
   ~TimerQueue() {
-    // Wakes the dispatch thread out of its wait; std::jthread joins on
-    // destruction, before the members it uses are destroyed.
-    dispatch_thread_.request_stop();
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      stop_ = true;
+    }
+    cv_.notify_all();
+    if (dispatch_thread_.joinable()) {
+      dispatch_thread_.join();
+    }
   }
 
-  void TimerThreadMain(std::stop_token stop_token) {
+  void TimerThreadMain() {
     const auto comp = [](const std::shared_ptr<WaitItem>& left,
                          const std::shared_ptr<WaitItem>& right) {
       return left->due_ < right->due_;
     };
-    const auto has_pending = [this] { return !pending_.empty(); };
+    const auto wake_or_pending = [this] { return stop_ || !pending_.empty(); };
 
     set_current_thread_name("rex::thread::TimerQueue");
 
@@ -62,23 +66,28 @@ class TimerQueue {
     // thread touches it, so it needs no lock.
     std::forward_list<std::shared_ptr<WaitItem>> wait_queue;
 
-    while (!stop_token.stop_requested()) {
+    while (true) {
       {
         // Wait for new wait items or for the earliest one to be due, then take
         // the new ones and add them to the sorted wait queue
         std::forward_list<std::shared_ptr<WaitItem>> wait_items;
         {
           std::unique_lock<std::mutex> lock(mutex_);
+          if (stop_) {
+            return;
+          }
           if (pending_.empty()) {
             if (wait_queue.empty()) {
-              cv_.wait(lock, stop_token, has_pending);
+              cv_.wait(lock, wake_or_pending);
             } else {
               // Bounded so a far-future due time never reaches the clock
               // conversions inside the wait.
               const auto limit = clock::now() + std::chrono::hours(1);
-              cv_.wait_until(lock, stop_token, std::min(wait_queue.front()->due_, limit),
-                             has_pending);
+              cv_.wait_until(lock, std::min(wait_queue.front()->due_, limit), wake_or_pending);
             }
+          }
+          if (stop_ && pending_.empty()) {
+            return;
           }
           wait_items.swap(pending_);
         }
@@ -148,20 +157,24 @@ class TimerQueue {
     return wait_item_weak;
   }
 
-  std::jthread::id dispatch_thread_id() const { return dispatch_thread_.get_id(); }
+  std::thread::id dispatch_thread_id() const { return dispatch_thread_.get_id(); }
 
  private:
   // Wait items queued by the public API and not yet taken by the dispatch
   // thread. Guarded by mutex_.
   std::mutex mutex_;
-  std::condition_variable_any cv_;
+  std::condition_variable cv_;
   std::forward_list<std::shared_ptr<WaitItem>> pending_;
+  bool stop_ = false;
 
-  // Declared last: it is stopped and joined before the members above go away.
-  std::jthread dispatch_thread_;
+  // Declared last: it starts after mutex_, cv_, pending_, and stop_ exist.
+  std::thread dispatch_thread_;
 };
 
-rex::thread::TimerQueue timer_queue_;
+TimerQueue& GetTimerQueue() {
+  static TimerQueue timer_queue;
+  return timer_queue;
+}
 
 void TimerQueueWaitItem::Disarm() {
   State state;
@@ -198,15 +211,17 @@ void TimerQueueWaitItem::Disarm() {
 
 std::weak_ptr<WaitItem> QueueTimerOnce(std::function<void(void*)> callback, void* userdata,
                                        WaitItem::clock::time_point due) {
-  return timer_queue_.QueueTimer(std::make_shared<WaitItem>(
-      std::move(callback), userdata, &timer_queue_, due, WaitItem::clock::duration::zero()));
+  auto& tq = GetTimerQueue();
+  return tq.QueueTimer(std::make_shared<WaitItem>(
+      std::move(callback), userdata, &tq, due, WaitItem::clock::duration::zero()));
 }
 
 std::weak_ptr<WaitItem> QueueTimerRecurring(std::function<void(void*)> callback, void* userdata,
                                             WaitItem::clock::time_point due,
                                             WaitItem::clock::duration interval) {
-  return timer_queue_.QueueTimer(
-      std::make_shared<WaitItem>(std::move(callback), userdata, &timer_queue_, due, interval));
+  auto& tq = GetTimerQueue();
+  return tq.QueueTimer(
+      std::make_shared<WaitItem>(std::move(callback), userdata, &tq, due, interval));
 }
 
 }  // namespace rex::thread

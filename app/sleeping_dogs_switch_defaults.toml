@@ -10,6 +10,7 @@ banjo_shader_misses = ""
 log_level = "warn"
 log_file_writer = false
 license_mask = 4294967295
+dlc_enabled = false
 switch_software_keyboard = true
 banjo_show_profiler = false
 banjo_show_fps = false

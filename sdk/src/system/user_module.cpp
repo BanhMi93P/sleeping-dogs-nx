@@ -102,60 +102,73 @@ X_STATUS UserModule::LoadFromFile(const std::string_view path) {
     return result;
   }
 
-  // Search for sibling XEX patch file
-  auto patch_entry = kernel_state_->file_system()->ResolvePath(path_ + "p");
-  // Port 204 (sims3-nx's): then the update partition (update:,
-  // Runtime::SetupVfs's update_data_root), where a title update keeps a
-  // module's patch (The Sims 3's Sims3.xexp, PrivLoader.xexp). Only when
-  // update: is mounted (Runtime::SetupVfs registers it for an existing
-  // update_data_root): a path on a device that is not there logs an error
-  // ("device not found"; Katamari, which has no title update, 2026-11-20).
-  std::string update_target;
-  bool patch_from_update = false;
-  if (!patch_entry && kernel_state_->file_system()->FindSymbolicLink(
-                          "update:", update_target)) {
-    std::string file = name_;
-    const size_t slash = path_.find_last_of("\\/");
-    if (file.empty() || file.find('.') == std::string::npos) {
-      file = path_.substr(slash == std::string::npos ? 0 : slash + 1);
+  // Search for sibling XEX patch file (disabled for TitleID 0x53510811 in standalone Base 0.0.0.12 mode).
+  if (title_id() == 0x53510811u) {
+    std::string update_target;
+    if (kernel_state_->file_system()->FindSymbolicLink("update:", update_target)) {
+      REXSYS_WARN("[title update] Standalone Base 0.0.0.12 build ignores update: ('{}')",
+                  update_target);
+      kernel_state_->file_system()->UnregisterSymbolicLink("update:");
     }
-    patch_entry =
-        kernel_state_->file_system()->ResolvePath("update:\\" + file + "p");
-    patch_from_update = static_cast<bool>(patch_entry);
-  }
-  if (patch_entry) {
-    auto patch_path = patch_entry->absolute_path();
-
-    REXSYS_INFO("Loading XEX patch from {}",
-                patch_path); // port 204: said at info level
-
-    auto patch_module = object_ref<UserModule>(new UserModule(kernel_state_));
-    result = patch_module->LoadFromFile(patch_path);
-    if (!result) {
-      result = patch_module->xex_module()->ApplyPatch(xex_module());
-      if (result) {
-        REXSYS_ERROR("Failed to apply XEX patch, code: {}", result);
-      } else if (auto *dispatcher = kernel_state_->function_dispatcher()) {
-        // banjo-nx (2026-10-29): the base image (larger than the patched one)
-        // was loaded over the start of the function table that follows the
-        // patched image, and the patch zeroed it.
-        const size_t rewritten = dispatcher->RewriteFunctionTable();
-        REXSYS_INFO("XEX patch: {} function table entries written again (the "
-                    "base image covered them)",
-                    rewritten);
+    if (kernel_state_->file_system()->ResolvePath(path_ + "p")) {
+      REXSYS_WARN("[title update] Ignoring sibling XEX patch '{}p' in standalone Base 0.0.0.12 mode",
+                  path_);
+    }
+  } else {
+    auto patch_entry = kernel_state_->file_system()->ResolvePath(path_ + "p");
+    // Port 204 (sims3-nx's): then the update partition (update:,
+    // Runtime::SetupVfs's update_data_root), where a title update keeps a
+    // module's patch (The Sims 3's Sims3.xexp, PrivLoader.xexp). Only when
+    // update: is mounted (Runtime::SetupVfs registers it for an existing
+    // update_data_root): a path on a device that is not there logs an error
+    // ("device not found"; Katamari, which has no title update, 2026-11-20).
+    std::string update_target;
+    bool patch_from_update = false;
+    if (!patch_entry && kernel_state_->file_system()->FindSymbolicLink(
+                            "update:", update_target)) {
+      std::string file = name_;
+      const size_t slash = path_.find_last_of("\\/");
+      if (file.empty() || file.find('.') == std::string::npos) {
+        file = path_.substr(slash == std::string::npos ? 0 : slash + 1);
       }
-    } else {
-      REXSYS_ERROR("Failed to load XEX patch, code: {}", result);
+      patch_entry =
+          kernel_state_->file_system()->ResolvePath("update:\\" + file + "p");
+      patch_from_update = static_cast<bool>(patch_entry);
     }
+    if (patch_entry) {
+      auto patch_path = patch_entry->absolute_path();
 
-    if (result) {
-      if (patch_from_update) {
-        REXSYS_WARN("Skipping incompatible update XEX patch '{}': "
-                    "unregistering update: and continuing with base module",
-                    patch_path);
-        kernel_state_->file_system()->UnregisterSymbolicLink("update:");
+      REXSYS_INFO("Loading XEX patch from {}",
+                  patch_path); // port 204: said at info level
+
+      auto patch_module = object_ref<UserModule>(new UserModule(kernel_state_));
+      result = patch_module->LoadFromFile(patch_path);
+      if (!result) {
+        result = patch_module->xex_module()->ApplyPatch(xex_module());
+        if (result) {
+          REXSYS_ERROR("Failed to apply XEX patch, code: {}", result);
+        } else if (auto *dispatcher = kernel_state_->function_dispatcher()) {
+          // banjo-nx (2026-10-29): the base image (larger than the patched one)
+          // was loaded over the start of the function table that follows the
+          // patched image, and the patch zeroed it.
+          const size_t rewritten = dispatcher->RewriteFunctionTable();
+          REXSYS_INFO("XEX patch: {} function table entries written again (the "
+                      "base image covered them)",
+                      rewritten);
+        }
       } else {
-        return X_STATUS_UNSUCCESSFUL;
+        REXSYS_ERROR("Failed to load XEX patch, code: {}", result);
+      }
+
+      if (result) {
+        if (patch_from_update) {
+          REXSYS_WARN("Skipping incompatible update XEX patch '{}': "
+                      "unregistering update: and continuing with base module",
+                      patch_path);
+          kernel_state_->file_system()->UnregisterSymbolicLink("update:");
+        } else {
+          return X_STATUS_UNSUCCESSFUL;
+        }
       }
     }
   }
@@ -164,14 +177,11 @@ X_STATUS UserModule::LoadFromFile(const std::string_view path) {
     if (const auto *exec = xm->opt_execution_info()) {
       const auto ver = exec->version();
       if (uint32_t(exec->title_id) == 0x53510811u &&
-          !(ver.major == 0 && ver.minor == 0 && ver.build == 1 &&
+          !(ver.major == 0 && ver.minor == 0 && ver.build == 0 &&
             ver.qfe == 12)) {
-        REXSYS_ERROR("[title update] Base XEX is unpatched ({}.{}.{}.{}); "
-                     "Sleeping_Dogs-nx is statically "
-                     "recompiled for Title Update 1 (0.0.1.12, TitleID "
-                     "53510811, MediaID 6364795C). Place "
-                     "tu0000000c_00000000 or extracted default.xexp + "
-                     "PATCH1.BIG in Update/.",
+        REXSYS_ERROR("[base build] XEX version ({}.{}.{}.{}) is not Base 0.0.0.12; "
+                     "this build is compiled for standalone Base Sleeping Dogs "
+                     "(0.0.0.12, TitleID 53510811, MediaID 6364795C) without TU/XEXP.",
                      uint32_t(ver.major), uint32_t(ver.minor),
                      uint32_t(ver.build), uint32_t(ver.qfe));
         return X_STATUS_UNSUCCESSFUL;

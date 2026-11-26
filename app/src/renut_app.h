@@ -381,58 +381,8 @@ public:
         }
       }
     }
-    if (paths.update_data_root.empty()) {
-      const std::filesystem::path update_candidates[] = {
-          folder.empty() ? std::filesystem::path() : (folder / "Update"),
-          folder.empty() ? std::filesystem::path() : (folder / "update"),
-          paths.game_data_root.empty() ? std::filesystem::path()
-                                       : (paths.game_data_root / "Update"),
-          paths.game_data_root.empty() ? std::filesystem::path()
-                                       : (paths.game_data_root / "update"),
-#if REX_PLATFORM_SWITCH
-          std::filesystem::path("/switch/Sleeping_Dogs-nx/Update"),
-          std::filesystem::path("/switch/Sleeping_Dogs-nx/update"),
-#endif
-      };
-      auto has_default_xexp = [&ec](const std::filesystem::path &dir) {
-        ec.clear();
-        if (std::filesystem::is_regular_file(dir / "default.xexp", ec))
-          return true;
-        ec.clear();
-        return std::filesystem::is_regular_file(dir / "DEFAULT.XEXP", ec);
-      };
-      for (const auto &candidate : update_candidates) {
-        if (candidate.empty())
-          continue;
-        ec.clear();
-        if (std::filesystem::is_directory(candidate, ec) &&
-            has_default_xexp(candidate)) {
-          paths.update_data_root = candidate;
-          break;
-        }
-      }
-      auto has_update_files = [&ec](const std::filesystem::path &dir) {
-        ec.clear();
-        if (!std::filesystem::is_directory(dir, ec))
-          return false;
-        for (std::filesystem::recursive_directory_iterator it(dir, ec), end;
-             it != end && !ec; it.increment(ec)) {
-          if (it->is_regular_file(ec))
-            return true;
-        }
-        return false;
-      };
-      if (paths.update_data_root.empty()) {
-        for (const auto &candidate : update_candidates) {
-          if (candidate.empty())
-            continue;
-          if (has_update_files(candidate)) {
-            paths.update_data_root = candidate;
-            break;
-          }
-        }
-      }
-    }
+    // Standalone Base (0.0.0.12) build: Update/ discovery disabled for now.
+    paths.update_data_root.clear();
     renut::dlc::SetUserDataRoot(
         paths.user_data_root); // the folder the DLC installer checks for
                                // installed ones

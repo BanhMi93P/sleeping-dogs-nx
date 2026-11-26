@@ -99,6 +99,7 @@ def main():
         sys.exit('post_codegen: out/renut_image.bin is older than app/assets/default.xex: run the code generator with '
                  'REXGLUE_DUMP_IMAGE set (tools\\pc_env.bat does) so it writes the dump again')
     os.environ.setdefault('REXSDK_DIR', os.path.join(ROOT, 'sdk'))
+    os.environ.setdefault('BLUR_BARRIER_COUNTED', '0')
     # cpu_aggressive (2026-10-16): the late rewrites below change statements the analyses parse (r1l for ctx.r1,
     # REX_LR_WRITE_SAME, computed gotos, hoisted checks): on a tree that was processed before they are taken back out
     # first, so every analysis sees the text it was written for. On a fresh codegen these find nothing.

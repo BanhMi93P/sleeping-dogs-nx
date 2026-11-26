@@ -871,4 +871,103 @@ unsigned RexSwitchNamedPrioritiesApplied(void) { return g_named_applied.load(std
 
 }  // extern "C"
 
+namespace {
+// Isolate POSIX thread-specific data (std::uncaught_exception / __cxa_get_globals / EH) from
+// libnx threadTlsAlloc/Get/Set ([tpidrro_el0 + 0x108..0x1DF]), which SaltyNX/donor modules
+// may overwrite in Horizon's shared TLR block. Backing arrays live in ELF .tbss (tls_tp).
+constexpr unsigned kMaxPosixKeys = 64;
+constexpr unsigned kPosixDtorIters = 4;
+std::atomic<uint64_t> g_posix_key_mask{0};
+std::atomic<uint64_t> g_posix_key_gen[kMaxPosixKeys];
+using PosixTsdDtor = void (*)(void*);
+std::atomic<PosixTsdDtor> g_posix_key_dtor[kMaxPosixKeys];
+__thread void* t_posix_tls_val[kMaxPosixKeys];
+__thread uint64_t t_posix_tls_gen[kMaxPosixKeys];
+}  // namespace
+
+extern "C" {
+
+NX_NORETURN void __real_threadExit(void);
+
+int __wrap_pthread_key_create(pthread_key_t* key, void (*destructor)(void*)) {
+  if (!key) return EINVAL;
+  uint64_t cur = g_posix_key_mask.load(std::memory_order_acquire);
+  unsigned idx = kMaxPosixKeys;
+  while (true) {
+    const uint64_t free_bits = ~cur;
+    if (free_bits == 0) return EAGAIN;
+    idx = static_cast<unsigned>(__builtin_ctzll(free_bits));
+    const uint64_t next = cur | (1ull << idx);
+    if (g_posix_key_mask.compare_exchange_weak(cur, next, std::memory_order_acq_rel,
+                                               std::memory_order_acquire)) {
+      break;
+    }
+  }
+  uint64_t gen = g_posix_key_gen[idx].fetch_add(1, std::memory_order_acq_rel) + 1;
+  if (gen == 0) {
+    gen = g_posix_key_gen[idx].fetch_add(1, std::memory_order_acq_rel) + 1;
+  }
+  g_posix_key_dtor[idx].store(destructor, std::memory_order_release);
+  t_posix_tls_val[idx] = nullptr;
+  t_posix_tls_gen[idx] = gen;
+  *key = static_cast<pthread_key_t>(idx);
+  return 0;
+}
+
+int __wrap_pthread_key_delete(pthread_key_t key) {
+  const unsigned idx = static_cast<unsigned>(key);
+  if (idx >= kMaxPosixKeys) return EINVAL;
+  const uint64_t bit = 1ull << idx;
+  if ((g_posix_key_mask.load(std::memory_order_acquire) & bit) == 0) return EINVAL;
+  g_posix_key_dtor[idx].store(nullptr, std::memory_order_release);
+  uint64_t gen = g_posix_key_gen[idx].fetch_add(1, std::memory_order_acq_rel) + 1;
+  if (gen == 0) g_posix_key_gen[idx].fetch_add(1, std::memory_order_acq_rel);
+  g_posix_key_mask.fetch_and(~bit, std::memory_order_acq_rel);
+  return 0;
+}
+
+void* __wrap_pthread_getspecific(pthread_key_t key) {
+  const unsigned idx = static_cast<unsigned>(key);
+  if (idx >= kMaxPosixKeys) return nullptr;
+  if ((g_posix_key_mask.load(std::memory_order_acquire) & (1ull << idx)) == 0) return nullptr;
+  const uint64_t gen = g_posix_key_gen[idx].load(std::memory_order_acquire);
+  if (gen == 0 || t_posix_tls_gen[idx] != gen) return nullptr;
+  return t_posix_tls_val[idx];
+}
+
+int __wrap_pthread_setspecific(pthread_key_t key, const void* value) {
+  const unsigned idx = static_cast<unsigned>(key);
+  if (idx >= kMaxPosixKeys) return EINVAL;
+  if ((g_posix_key_mask.load(std::memory_order_acquire) & (1ull << idx)) == 0) return EINVAL;
+  const uint64_t gen = g_posix_key_gen[idx].load(std::memory_order_acquire);
+  if (gen == 0) return EINVAL;
+  t_posix_tls_val[idx] = const_cast<void*>(value);
+  t_posix_tls_gen[idx] = gen;
+  return 0;
+}
+
+NX_NORETURN void __wrap_threadExit(void) {
+  for (unsigned pass = 0; pass < kPosixDtorIters; ++pass) {
+    bool ran_any = false;
+    const uint64_t mask = g_posix_key_mask.load(std::memory_order_acquire);
+    for (unsigned idx = 0; idx < kMaxPosixKeys; ++idx) {
+      if ((mask & (1ull << idx)) == 0) continue;
+      const uint64_t gen = g_posix_key_gen[idx].load(std::memory_order_acquire);
+      if (gen == 0 || t_posix_tls_gen[idx] != gen) continue;
+      void* const val = t_posix_tls_val[idx];
+      if (!val) continue;
+      t_posix_tls_val[idx] = nullptr;
+      const PosixTsdDtor dtor = g_posix_key_dtor[idx].load(std::memory_order_acquire);
+      if (dtor) {
+        dtor(val);
+        ran_any = true;
+      }
+    }
+    if (!ran_any) break;
+  }
+  __real_threadExit();
+}
+
+}  // extern "C"
+
 #endif  /* REX_PLATFORM_SWITCH */

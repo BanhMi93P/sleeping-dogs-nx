@@ -4,9 +4,9 @@
 # The log is written unbuffered (log_file_writer = false): the run is stopped by force, which would drop the buffer.
 # -Visible: the window is shown (not minimised): Renut presents (and so captures and paces by vsync) only with a
 # swapchain, which a minimised window does not get.
-# -Game: points read-only at W:/game (default); -Update at W:/dlc-update/update; -Dlc at W:/dlc.
+# -Game: points read-only at W:/game (default); -Update / -Dlc are empty by default (Base 0.0.0.12 only).
 param([int]$Seconds = 90, [string]$Name = "run", [int]$Every = 15, [string]$Extra = "", [switch]$Visible,
-    [string]$Game = "W:/game", [string]$Update = "W:/dlc-update/update", [string]$Dlc = "W:/dlc")
+    [string]$Game = "W:/game", [string]$Update = "", [string]$Dlc = "")
 $root = Split-Path -Parent $PSScriptRoot
 $dir = Join-Path $root "app\out\pc"
 $exe = Join-Path $dir "renut.exe"
@@ -16,11 +16,13 @@ $log = Join-Path $logs "$Name.log"
 Remove-Item $log -ErrorAction SilentlyContinue
 $min = if ($Visible) { "false" } else { "true" }
 $args = @("--log_file=$log", "--audio_mute=true", "--window_start_minimized=$min", "--fullscreen=false",
-    "--game_data_root=$Game", "--update_data_root=$Update", "--renut_dlc_folder=$Dlc",
+    "--game_data_root=$Game",
     "--user_data_root=$root/out/pc_user", "--banjo_renderer=renut", "--renut_gpu_backend=vulkan",
     "--license_mask=4294967295", "--gpu_allow_invalid_fetch_constants=true", "--msaa_level=1",
-    "--nfsmw_captura_cada_s=$Every", "--nfsmw_captura_max=60", "--log_file_writer=false") +
-@($Extra -split ' ' | Where-Object { $_ })
+    "--nfsmw_captura_cada_s=$Every", "--nfsmw_captura_max=60", "--log_file_writer=false")
+if ($Update) { $args += "--update_data_root=$Update" }
+if ($Dlc) { $args += "--renut_dlc_folder=$Dlc"; $args += "--dlc_enabled=true" } else { $args += "--dlc_enabled=false" }
+$args += @($Extra -split ' ' | Where-Object { $_ })
 # banjo-nx (2026-11-19): Start-Process joins -ArgumentList's elements with spaces and quotes none of them, so a path
 # with a space ("D:\Banjo kazooie port\...") split into two arguments and the run wrote no log.
 $args = @($args | ForEach-Object { if ($_ -match ' ' -and $_ -notmatch '^".*"$') { '"' + $_ + '"' } else { $_ } })
