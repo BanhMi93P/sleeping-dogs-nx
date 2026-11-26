@@ -163,9 +163,8 @@ function(renut_xenos_shader_cache TARGET)
         BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --target XenosRecomp --config Release
         INSTALL_COMMAND ""
         BUILD_BYPRODUCTS "${recomp_exe}"
-        # Rebuild whenever its sources change (a no-op otherwise): the cache
-        # layout comes from it.
-        BUILD_ALWAYS ON
+        # Already built on the host; BUILD_ALWAYS OFF prevents re-translating 19,423 shaders on C++ edits.
+        BUILD_ALWAYS OFF
         USES_TERMINAL_BUILD ON)
 
     # 1. Dump, only when the dump directory does not exist yet (a fresh

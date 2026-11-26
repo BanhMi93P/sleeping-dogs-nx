@@ -20,8 +20,8 @@ namespace renut::gpu::records {
 
 namespace {
 
-// Records are small (headers + a few host pointers); 64 MiB is ample.
-constexpr u32 kHeapSize = 64u << 20;
+// Records are small (headers + a few host pointers); 4 MiB is ample for raw D3D mode.
+constexpr u32 kHeapSize = 4u << 20;
 
 std::mutex g_heap_mutex;  // o1heap is not internally synchronised
 O1HeapInstance *g_heap = nullptr;
@@ -104,12 +104,12 @@ int Fast(u32 guest_va) {
 
 } // namespace
 
-u32 AllocPhysicalBlock(u32 size, bool quiet) {
-  // The physical window (64 KiB pages) maps host and guest addresses 1:1 in
-  // offset, so a host pointer into it round-trips to a guest VA.
-  rex::memory::BaseHeap *heap = REX_KERNEL_MEMORY()->LookupHeapByType(true, 64u * 1024u);
+namespace {
+
+u32 AllocHeapBlock(bool physical, u32 size, bool quiet) {
+  rex::memory::BaseHeap *heap = REX_KERNEL_MEMORY()->LookupHeapByType(physical, 64u * 1024u);
   if (!heap) {
-    RGPU_ERROR("No guest physical heap");
+    RGPU_ERROR("No guest {} heap", physical ? "physical" : "virtual");
     return 0;
   }
   u32 guest_va = 0;
@@ -118,10 +118,24 @@ u32 AllocPhysicalBlock(u32 size, bool quiet) {
                    rex::memory::kMemoryProtectRead | rex::memory::kMemoryProtectWrite, true,
                    &guest_va)) {
     if (!quiet)
-      RGPU_ERROR("Reserving {} bytes of guest physical memory failed", size);
+      RGPU_ERROR("Reserving {} bytes of guest {} memory failed", size, physical ? "physical" : "virtual");
     return 0;
   }
   return guest_va;
+}
+
+}  // namespace
+
+u32 AllocPhysicalBlock(u32 size, bool quiet) {
+  // The physical window (64 KiB pages) maps host and guest addresses 1:1 in
+  // offset, so a host pointer into it round-trips to a guest VA.
+  return AllocHeapBlock(true, size, quiet);
+}
+
+u32 AllocVirtualBlock(u32 size, bool quiet) {
+  // The 64 KiB virtual window (v40000000) maps 1:1 with TranslateVirtual/HostToGuestVirtual
+  // without consuming any of Xbox 360's 512 MiB shared physical heap.
+  return AllocHeapBlock(false, size, quiet);
 }
 
 bool Init() {
@@ -130,15 +144,12 @@ bool Init() {
     return true;
 
   auto *memory = REX_KERNEL_MEMORY();
-  // Port 161 (from fnxf_xiii, its note of 2026-11-11): kHeapSize at most; with less guest physical memory left (a
-  // game's own pools grown for a larger scene) 48, 32, 24 or 16 MiB, the first that can be reserved, instead of no
-  // record heap at all. The lock-free table keeps kHeapSize's span: offsets past the heap are never allocated.
   u32 guest_va = 0, size = 0;
-  for (const u32 mb : {kHeapSize >> 20, 48u, 32u, 24u, 16u}) {
+  for (const u32 mb : {kHeapSize >> 20, 2u, 1u}) {
     size = mb << 20;
     if (size > kHeapSize)
       continue;
-    if ((guest_va = AllocPhysicalBlock(size, true)) != 0)
+    if ((guest_va = AllocVirtualBlock(size, true)) != 0)
       break;
   }
   if (!guest_va) {

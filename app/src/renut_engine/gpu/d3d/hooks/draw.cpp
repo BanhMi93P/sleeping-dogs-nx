@@ -72,7 +72,7 @@ u32 VerticesScratch(u32 device) {
   std::lock_guard lock(g_vertices_scratch_mutex);
   u32 &scratch = g_vertices_scratch[device];
   if (!scratch)
-    scratch = records::AllocPhysicalBlock(kVerticesScratchSize);
+    scratch = records::AllocVirtualBlock(kVerticesScratchSize);
   t_device[slot] = device;
   t_scratch[slot] = scratch;
   return scratch;

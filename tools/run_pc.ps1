@@ -4,9 +4,9 @@
 # The log is written unbuffered (log_file_writer = false): the run is stopped by force, which would drop the buffer.
 # -Visible: the window is shown (not minimised): Renut presents (and so captures and paces by vsync) only with a
 # swapchain, which a minimised window does not get.
-# -Game: points read-only at W:/game (default); -Update at W:/dlc-update/update; -Dlc at W:/dlc-update/dlc.
+# -Game: points read-only at W:/game (default); -Update at W:/dlc-update/update; -Dlc at W:/dlc.
 param([int]$Seconds = 90, [string]$Name = "run", [int]$Every = 15, [string]$Extra = "", [switch]$Visible,
-      [string]$Game = "W:/game", [string]$Update = "W:/dlc-update/update", [string]$Dlc = "W:/dlc-update/dlc")
+      [string]$Game = "W:/game", [string]$Update = "W:/dlc-update/update", [string]$Dlc = "W:/dlc")
 $root = Split-Path -Parent $PSScriptRoot
 $dir = Join-Path $root "app\out\pc"
 $exe = Join-Path $dir "renut.exe"

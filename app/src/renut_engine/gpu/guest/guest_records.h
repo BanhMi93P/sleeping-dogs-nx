@@ -53,9 +53,10 @@ void MarkOwned(u32 guest_va, bool owned);
 int OwnedFast(u32 guest_va);
 int OursFast(u32 guest_va);
 
-// A block of the guest physical window for renderer-owned guest memory (the
-// Begin*Vertices scratch). Never freed. 0 on failure.
+// A block of the guest physical or virtual 64 KiB window for renderer-owned
+// guest memory. Never freed. 0 on failure.
 u32 AllocPhysicalBlock(u32 size, bool quiet = false);  // quiet: no error logged on failure (port 161)
+u32 AllocVirtualBlock(u32 size, bool quiet = false);
 
 } // namespace records
 

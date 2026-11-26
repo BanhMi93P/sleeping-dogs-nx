@@ -110,7 +110,7 @@ bool g_gamma_piecewise = false;  // halo3-nx (2026-11-03): which form the device
 // header helpers), which reserve against m_pRingGuarantee. Large enough for
 // the biggest single reservation; the guarantee margin is what inline writers
 // assume is free without calling KickOff.
-constexpr u32 kRingSinkSize = 4u << 20;
+constexpr u32 kRingSinkSize = 1u << 20;
 constexpr u32 kRingSinkGuaranteeMargin = 256u << 10;
 // Scratch handed out for inline data (RingBufferDeviceAllocate), reused in a
 // circle: nothing reads it either.
@@ -1456,6 +1456,15 @@ void SdSynchronizeToPresentationInterval_hook(u32 device_va, u32 /*immediate*/) 
   native::Device d = native::DeviceAt(device_va);
   if (d)
     d.SetB(d3d::kDeviceOffsetSwapFlags, d.B(d3d::kDeviceOffsetSwapFlags) | d3d::kSwapFlagPending);
+}
+
+void D3DDevice_BlockUntilIdle_hook(u32 device_va) {
+  auto *bytes = GuestPtr<u8>(device_va);
+  if (!bytes)
+    return;
+  const u32 fence = *reinterpret_cast<const be_u32 *>(bytes + d3d::kDeviceOffsetFenceTag);
+  BlockOnFence_hook(device_va, fence, 4, 0);
+  WriteU32(bytes, 11152, 0);
 }
 
 }  // namespace
