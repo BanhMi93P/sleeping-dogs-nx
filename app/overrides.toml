@@ -1,237 +1,361 @@
-# katamari-nx: function boundaries found by the analysis tools (tools/pointer_fixpoint.py, tools/runtime_gap_resolver.py)
-# and jump tables (tools/switch_check.py), each with its evidence. Hand-written entries with their reasons are in
-# config/renut_funcs.toml.
-
-# katamari-nx (2026-11-01, the user's rc6 console run: entering the supermarket DLC level stopped on brk #1000 in
-# sub_822AC470): bctr through a table of function pointers in data, which the generator read as a jump table and
-# made a switch on a register that does not hold the index; every call fell to the switch's trap. Listed here they
-# are indirect calls (the scanner's detect_jump_table skips them since this date; the key was loaded and unused).
-#   0x822AC494  sub_822AC470: lwz/lhz/extsh the index from the object at *(0x82B0B568) + 968; rlwinm r11,r11,2;
-#               lwzx r11,r11,r10 (r10 = 0x82A3AE08: 0x822AC4F8, 0x822AC5A8); mtctr; bctr. The load rewrites the
-#               index register; the generator switched on r10 (the table base). Its five siblings (0x822ABCEC,
-#               0x822ABF0C, 0x822AC1C4, 0x822AC75C, 0x822AC9B4) were already indirect calls.
-#   0x822DF3C4  sub_822DF3B0: rlwinm r10,r3,2,27,29 (index 0-7 times 4); lwzx r11,r10,r11 (0x82A3B848: eight
-#               handlers 0x822DF470 ... 0x822E0A60); the generator made a one-case switch on r11 (the loaded
-#               pointer). Found by tools/switch_check.py after its 2026-11-01 fixes.
-indirect_calls = [0x822AC494, 0x822DF3C4]
-
+# Sleeping Dogs (53510811, TU1 0.0.1.12) function & switch-table overrides.
 [functions]
+# First TU1 codegen: 6 branch/tail-call targets in unclaimed leaf/helper gaps ("target not in any function").
+"0x8262B7D8" = { }
+"0x8262B8C0" = { }
+"0x8262B938" = { }
+"0x8262B9B0" = { }
+"0x8262BA28" = { }
+"0x82AEAA80" = { }
 
 # Code pointers into unclaimed gaps, stored in data (vtables, callback tables) or built in code (lis/addi:
 # callbacks passed at run time), accepted by tools/pointer_fixpoint.py pass 1: the scratch listing fits
 # in the gap (or continues only into a registered function it branches to: "then the registered tail"),
 # ends in a terminator and reads no register that is undefined at a function entry. The comment says
 # where the pointer is stored ("pointer at") or built ("built at", inside the code range).
-"0x82210810" = { }  # 6 instructions, pointer at 0x82000C8C
-"0x822108F8" = { }  # 9 instructions, built at 0x82211AF8
-"0x82210AA0" = { }  # 5 instructions, built at 0x82211CF0
-"0x8227BD08" = { }  # 8 in the gap, then the registered tail sub_8227BD28, pointer at 0x82A20320
-"0x822AC5A8" = { }  # 16 instructions, pointer at 0x82A3AE0C
-"0x822D3E80" = { share_registers = true }  # 5 instructions, pointer at 0x820553A0; share_registers: reads r27 r31 its parent set up
-"0x822D3E94" = { share_registers = true }  # 1 instructions, pointer at 0x820553A8; share_registers: reads r31 its parent set up
-"0x822D3EBC" = { share_registers = true }  # 5 instructions, pointer at 0x820553B0; share_registers: reads r27 r31 its parent set up
-"0x822D3ED0" = { share_registers = true }  # 1 instructions, pointer at 0x820553B8; share_registers: reads r31 its parent set up
-"0x82307700" = { }  # 10 instructions, pointer at 0x82058B94
-"0x82314468" = { share_registers = true }  # 1 instructions, pointer at 0x8205AA68; share_registers: reads r29 r31 its parent set up
-"0x823144AC" = { share_registers = true }  # 1 instructions, pointer at 0x8205AA78; share_registers: reads r29 r31 its parent set up
-"0x823144F0" = { share_registers = true }  # 1 instructions, pointer at 0x8205AA88; share_registers: reads r29 r31 its parent set up
-"0x82370098" = { }  # 4 instructions, built at 0x823706B8
-"0x823700A8" = { }  # 4 instructions, built at 0x823706B4
-"0x823700B8" = { }  # 4 instructions, built at 0x823706BC
-"0x823700C8" = { }  # 4 instructions (vcall thunk, slot 36), built at 0x823706B0 from a lis 9 instructions earlier; the console stopped on it leaving the collection menu (rc2)
-"0x823BBEA8" = { }  # 4 instructions, built at 0x823BBFFC (+2 more)
-"0x823BBEB8" = { }  # 4 instructions, built at 0x823BC000 (+1 more)
-"0x823ED890" = { share_registers = true }  # 21 instructions, pointer at 0x820805E8; share_registers: reads r30 r31 its parent set up
-"0x823ED8A0" = { share_registers = true }  # 17 instructions, pointer at 0x820805F0; share_registers: reads r30 r31 its parent set up
-"0x823FEB98" = { }  # 4 instructions, built at 0x8229CDC0 (+17 more)
-"0x82401420" = { }  # 10 instructions, pointer at 0x82083264
-"0x8241F428" = { }  # 7 instructions, built at 0x8241F494
-"0x82426988" = { }  # 8 instructions, pointer at 0x820D9E44
-"0x82426AD8" = { }  # 5 instructions, pointer at 0x820D9F40 (+1 more)
-"0x824681B0" = { }  # 8 instructions, built at 0x8246842C
-"0x824CF3F8" = { share_registers = true }  # 4 instructions, pointer at 0x821CFA60; share_registers: reads r31 its parent set up
-"0x8250CDD8" = { }  # 4 instructions, built at 0x8250D9CC
-"0x8250CDE8" = { }  # 30 instructions, built at 0x8250D9D8
-"0x82534880" = { }  # 9 in the gap, then the registered tail sub_825348A4, pointer at 0x8210A5D8 (+4 more)
-"0x825348C8" = { }  # 7 in the gap, then the registered tail sub_825348E4, pointer at 0x8210A5CC (+4 more)
-"0x82538E88" = { }  # 4 instructions, pointer at 0x8210A634 (+1 more)
-"0x82539188" = { }  # 6 instructions, pointer at 0x8210A9D0
-"0x8253E9F8" = { }  # 2 instructions, pointer at 0x8210B8C8 (+1 more)
-"0x8253EA00" = { }  # 2 instructions, pointer at 0x8210B898
-"0x8253EA28" = { }  # 2 instructions, pointer at 0x8210B894 (+1 more)
-"0x8253EA30" = { }  # 2 instructions, pointer at 0x8210B888
-"0x8253EA40" = { }  # 2 instructions, pointer at 0x8210B858
-"0x8253FAA0" = { }  # 2 instructions, pointer at 0x8210B878 (+1 more)
-"0x82540C38" = { }  # 2 instructions, pointer at 0x8210B9A0
-"0x82540C58" = { }  # 2 instructions, pointer at 0x8210B86C (+1 more)
-"0x82540C60" = { }  # 2 instructions, pointer at 0x8210B990
-"0x82540C70" = { }  # 2 instructions, pointer at 0x8210B96C
-"0x8255D9B0" = { }  # 2 instructions, pointer at 0x8210DFE0 (+1 more)
-"0x8255FC70" = { }  # 2 instructions, pointer at 0x8210E044
-"0x8255FC90" = { }  # 2 instructions, pointer at 0x8210E03C
-"0x8255FE10" = { }  # 8 instructions, pointer at 0x8210E090
-"0x8255FE30" = { }  # 8 instructions, pointer at 0x8210E094
-"0x8255FE50" = { }  # 8 instructions, pointer at 0x8210E098
-"0x8255FE70" = { }  # 8 instructions, pointer at 0x8210E09C
-"0x8255FE90" = { }  # 8 instructions, pointer at 0x8210E0A0
-"0x8255FEB0" = { }  # 8 instructions, pointer at 0x8210E0A4
-"0x8255FED0" = { }  # 8 instructions, pointer at 0x8210E0A8
-"0x8255FEF0" = { }  # 8 instructions, pointer at 0x8210E0AC
-"0x8255FF10" = { }  # 8 instructions, pointer at 0x8210E0B0
-"0x8255FF30" = { }  # 8 instructions, pointer at 0x8210E0B4
-"0x825617B0" = { }  # 4 instructions, built at 0x82563DF0
-"0x82566FE8" = { }  # 2 instructions, pointer at 0x8210DFCC (+1 more)
-"0x82638748" = { }  # 4 in the gap, then the registered tail sub_82638758, pointer at 0x82153BF8 (+1 more)
-"0x826501C0" = { }  # 3 instructions, pointer at 0x8215ACDC
-"0x82650898" = { }  # 10 instructions, pointer at 0x8215A6E4
-"0x8266B8F8" = { }  # 7 instructions, pointer at 0x82166198 (+4 more)
-"0x8266DF40" = { }  # 2 instructions, pointer at 0x82166924 (+2 more)
-"0x826735E8" = { }  # 7 instructions, pointer at 0x82167DEC
-"0x82673748" = { }  # 27 instructions, pointer at 0x82167E18
-"0x82673B58" = { }  # 5 instructions, pointer at 0x821691DC
-"0x82674DB0" = { }  # 33 in the gap, then the registered tail sub_82674E34, pointer at 0x82168F00
-"0x82677460" = { }  # 4 instructions, pointer at 0x82160D94 (+1 more)
-"0x82677550" = { }  # 4 instructions, pointer at 0x82160DA0
-"0x82677560" = { }  # 4 instructions, pointer at 0x82160DA4
-"0x82677CA0" = { }  # 4 instructions, pointer at 0x82160E30 (+1 more)
-"0x82686F68" = { }  # 5 instructions, pointer at 0x821673D4
-"0x8270D8F8" = { }  # 3 instructions, pointer at 0x8217608C
-"0x8270F9F8" = { }  # 7 instructions, pointer at 0x8217AF30
-"0x827100E8" = { }  # 12 instructions, pointer at 0x8217A24C
-"0x82716370" = { }  # 4 instructions, pointer at 0x82178604 (+1 more)
-"0x82716380" = { }  # 3 instructions, pointer at 0x82178658 (+1 more)
-"0x827163A0" = { }  # 3 instructions, pointer at 0x821786B4 (+4 more)
-"0x82716420" = { }  # 2 instructions, pointer at 0x82167F20 (+8 more)
-"0x8271A678" = { }  # 20 instructions, pointer at 0x8217A99C
-"0x8271A6C8" = { }  # 5 instructions, pointer at 0x8217A9A8
-"0x82751C68" = { }  # 2 instructions, built at 0x82754410
-"0x8276DF20" = { }  # 6 instructions, pointer at 0x821818B8
-"0x8277F648" = { }  # 2 instructions, pointer at 0x82185CA4 (+1 more)
-"0x82836848" = { }  # 4 instructions, pointer at 0x821948D4 (+8 more)
-"0x82836B88" = { }  # 10 instructions, pointer at 0x82194AA4 (+2 more)
-"0x82836BB0" = { }  # 10 instructions, pointer at 0x82194AA8 (+2 more)
-"0x82836BD8" = { }  # 10 instructions, pointer at 0x82194AAC (+2 more)
-"0x82836C00" = { }  # 10 instructions, pointer at 0x82194AB0 (+2 more)
-"0x82837028" = { }  # 8 instructions, pointer at 0x82194AE4 (+1 more)
-"0x82837048" = { }  # 1 instructions, pointer at 0x821948F8 (+1 more)
-"0x82837060" = { }  # 4 instructions, built at 0x82840444
-"0x82837070" = { }  # 4 instructions, built at 0x82840C3C
-"0x82837080" = { }  # 4 instructions, built at 0x828406F4
-"0x82837090" = { }  # 4 instructions, built at 0x82840524
-"0x828370A0" = { }  # 4 instructions, built at 0x828402CC
-"0x828370B0" = { }  # 4 instructions, built at 0x82840CD4
-"0x828370C0" = { }  # 4 instructions, built at 0x82840A6C
-"0x828370D0" = { }  # 4 instructions, built at 0x8284031C
-"0x828370E0" = { }  # 4 instructions, built at 0x82840744
-"0x8288CA20" = { }  # 28 in the gap, then the registered tail sub_8288CA90, pointer at 0x821B6494 (+2 more)
-"0x8295DA28" = { }  # 20 instructions, pointer at 0x821C0D60 (+1 more)
-"0x8295DA78" = { }  # 6 in the gap, then the registered tail sub_8295DA90, pointer at 0x821C0D68
-"0x8298C8B0" = { }  # 4 instructions, pointer at 0x821C526C (+1 more)
+"0x821D29A0" = { }  # 5 instructions, pointer at 0x82006A50
+"0x822594A8" = { }  # 9 instructions, pointer at 0x82007DAC (+1 more)
+"0x82263B58" = { }  # 13 instructions, pointer at 0x82007A44 (+6 more)
+"0x822AD8D0" = { }  # 3 instructions, pointer at 0x82007460
+"0x82347AD0" = { }  # 6 instructions, pointer at 0x8200898C
+"0x82347AE8" = { }  # 10 instructions, pointer at 0x82008920
+"0x8234D978" = { }  # 6 instructions, built at 0x8236E7F4 (+1 more)
+"0x82352230" = { }  # 5 in the gap, then the registered tail sub_82352244, pointer at 0x82015DF8
+"0x82352730" = { }  # 5 instructions, pointer at 0x820151DC
+"0x82353488" = { }  # 5 in the gap, then the registered tail sub_8235349C, pointer at 0x82015244
+"0x82356790" = { }  # 16 in the gap, then the registered tail sub_823567D0, pointer at 0x82008ACC
+"0x823656C8" = { }  # 7 instructions, pointer at 0x820057A8 (+14 more)
+"0x8236A780" = { }  # 5 instructions, pointer at 0x82006FEC
+"0x8236A840" = { }  # 7 instructions, pointer at 0x82006FF8
+"0x82380170" = { }  # 5 instructions, pointer at 0x820083D0 (+5 more)
+"0x82380220" = { }  # 4 instructions, pointer at 0x82007E28 (+12 more)
+"0x82416440" = { }  # 6 instructions, pointer at 0x82019800
+"0x82416458" = { }  # 6 instructions, pointer at 0x820197E8
+"0x82416470" = { }  # 6 instructions, pointer at 0x82019804
+"0x82416488" = { }  # 6 instructions, pointer at 0x820197EC
+"0x824164A0" = { }  # 6 instructions, pointer at 0x820197F0
+"0x824164B8" = { }  # 6 instructions, pointer at 0x820197F4
+"0x824164D0" = { }  # 6 instructions, pointer at 0x820197F8
+"0x824164E8" = { }  # 6 instructions, pointer at 0x820197FC
+"0x82443CC8" = { }  # 26 instructions, pointer at 0x82008CC8
+"0x8245E7B0" = { }  # 2 instructions, pointer at 0x82F8CD6C
+"0x82478710" = { }  # 9 instructions, pointer at 0x82006E64 (+1 more)
+"0x82484980" = { }  # 2 instructions, pointer at 0x820063D0
+"0x82484988" = { }  # 2 instructions, pointer at 0x820063D4
+"0x8248B9A0" = { }  # 15 in the gap, then the registered tail sub_8248B9DC, sub_8248B9F8, sub_8248BA14, sub_8248BA30, pointer at 0x82021D14
+"0x824E32C8" = { }  # 3 instructions, pointer at 0x8202B5C0
+"0x824E4740" = { }  # 3 instructions, pointer at 0x8202B860
+"0x825345E0" = { }  # 10 instructions, pointer at 0x8203711C
+"0x82535340" = { }  # 10 instructions, pointer at 0x82006840 (+3 more)
+"0x82538BD8" = { }  # 4 instructions, pointer at 0x82006D70 (+12 more)
+"0x82538BE8" = { }  # 4 instructions, pointer at 0x82007AA0 (+8 more)
+"0x825395F8" = { }  # 4 instructions, pointer at 0x82007F9C
+"0x82539608" = { }  # 4 instructions, pointer at 0x82007FA4
+"0x82576DF0" = { }  # 4 instructions, pointer at 0x82007E2C (+6 more)
+"0x82576E00" = { }  # 2 instructions, pointer at 0x8204553C
+"0x826140E8" = { }  # 6 instructions, pointer at 0x82007FFC
+"0x8262B7B0" = { }  # 10 in the gap, then the registered tail sub_8262B7D8, sub_8262B814, built at 0x826319B0
+"0x8262B898" = { }  # 10 in the gap, then the registered tail sub_8262B8C0, sub_8262B908, built at 0x826319F0
+"0x82641FD8" = { }  # 4 instructions, built at 0x82644420 (+1 more)
+"0x827106C0" = { }  # 18 instructions, built at 0x82752AD4
+"0x827107E8" = { }  # 11 instructions, built at 0x82752BD0
+"0x827108B8" = { }  # 16 instructions, built at 0x82752C24
+"0x82713D28" = { }  # 8 instructions, built at 0x82749598
+"0x82716228" = { }  # 10 instructions, built at 0x82749D90
+"0x82716D30" = { }  # 6 instructions, built at 0x827458AC
+"0x82716D48" = { }  # 5 instructions, built at 0x827458CC
+"0x82718AB8" = { }  # 7 in the gap, then the registered tail sub_82718AD4, built at 0x82753604
+"0x8271C498" = { }  # 4 instructions, built at 0x8272431C
+"0x828293E0" = { }  # 4 instructions, built at 0x82848BC0
+"0x828293F0" = { }  # 3 instructions, pointer at 0x820067BC
+"0x829275C0" = { }  # 10 instructions, built at 0x829277C8
+"0x829275E8" = { }  # 6 instructions, built at 0x829277D8
+"0x82927600" = { }  # 6 instructions, built at 0x829277E0
+"0x82927618" = { }  # 6 instructions, built at 0x82927790
+"0x82927630" = { }  # 6 instructions, built at 0x82927788
+"0x82927648" = { }  # 6 instructions, built at 0x8292778C
+"0x82937CD0" = { }  # 75 instructions, built at 0x829298E0 (+4 more)
+"0x82A65650" = { }  # 1 instructions, pointer at 0x82FBD8A0
+"0x82A66BF0" = { }  # 4 instructions, built at 0x82A66C14
+"0x82AB0FD8" = { }  # 6 instructions, pointer at 0x820CEBA0
+"0x82AB0FF0" = { }  # 6 instructions, pointer at 0x820CEBA4
+"0x82B37AC0" = { }  # 9 in the gap, then the registered tail sub_82B37AE4, pointer at 0x820D48A0
+"0x82B3A400" = { }  # 2 instructions, pointer at 0x820D4A50
+"0x82B54A68" = { }  # 4 in the gap, then the registered tail sub_82B54A78, pointer at 0x820E6E38
+"0x82B733A8" = { }  # 19 in the gap, then the registered tail sub_82B733F4, sub_82B73400, sub_82B7340C, sub_82B73418, sub_82B73424, sub_82B73430, sub_82B7343C, pointer at 0x820EE1F4
+"0x82B73F98" = { }  # 11 instructions, pointer at 0x820EE260
+"0x82BA03F0" = { }  # 18 instructions, pointer at 0x820F1F6C
+"0x82C11798" = { }  # 4 instructions, built at 0x82C128C4
+"0x82C117A8" = { }  # 29 instructions, built at 0x82C128D0
+"0x82C3D7C0" = { }  # 2 instructions, pointer at 0x821060F4
+"0x82C3FF00" = { }  # 2 instructions, pointer at 0x821061AC (+4 more)
+"0x82C3FF08" = { }  # 2 instructions, pointer at 0x821061E4
+"0x82C3FF18" = { }  # 2 instructions, pointer at 0x821061A0 (+4 more)
+"0x82C3FF20" = { }  # 22 instructions, pointer at 0x82106204 (+2 more)
+"0x82C3FF78" = { }  # 2 instructions, pointer at 0x82106198 (+2 more)
+"0x82C44EF8" = { }  # 2 instructions, pointer at 0x821061A8 (+4 more)
+"0x82C44F00" = { }  # 2 instructions, pointer at 0x8210619C (+4 more)
+"0x82C44F08" = { }  # 2 instructions, pointer at 0x821061BC (+4 more)
+"0x82C44F10" = { }  # 2 instructions, pointer at 0x82106554
+"0x82C44F20" = { }  # 2 instructions, pointer at 0x821061E0 (+4 more)
+"0x82C44F28" = { }  # 2 instructions, pointer at 0x821061CC (+4 more)
+"0x82C44F30" = { }  # 2 instructions, pointer at 0x82106538 (+1 more)
+"0x82C44F38" = { }  # 2 instructions, pointer at 0x821061B4 (+4 more)
+"0x82C44F40" = { }  # 2 instructions, pointer at 0x821061D8 (+4 more)
+"0x82C44F48" = { }  # 61 instructions, pointer at 0x82106574
+"0x82C462C0" = { }  # 2 instructions, pointer at 0x821065CC
+"0x82C462D0" = { }  # 2 instructions, pointer at 0x821061B8 (+4 more)
+"0x82C462D8" = { }  # 2 instructions, pointer at 0x82106508 (+1 more)
+"0x82C462E0" = { }  # 2 instructions, pointer at 0x821061D4 (+4 more)
+"0x82C462E8" = { }  # 63 instructions, pointer at 0x821065EC
+"0x82C46A40" = { }  # 6 instructions, pointer at 0x821066F4
+"0x82C47930" = { }  # 2 instructions, pointer at 0x8210668C
+"0x82C48688" = { }  # 2 instructions, pointer at 0x8210673C
+"0x82C48690" = { }  # 2 instructions, pointer at 0x8210674C
+"0x82C4B578" = { }  # 11 in the gap, then the registered tail sub_82C4B5A4, pointer at 0x8210691C
+"0x82C59430" = { }  # 2 instructions, pointer at 0x8210A714 (+1 more)
+"0x82C59440" = { }  # 2 instructions, pointer at 0x8210A788
+"0x82C5AD10" = { }  # 2 instructions, pointer at 0x8210A830 (+1 more)
+"0x82C5AD30" = { }  # 2 instructions, pointer at 0x8210A71C (+1 more)
+"0x82C5AD38" = { }  # 2 instructions, pointer at 0x8210A730 (+2 more)
 
 # Complete functions in unclaimed gaps without a pointer the pointer sweep sees (tools/gap_sweep.py pass 1): the scratch listing fits in the gap (or continues only into a registered tail it branches
 # to), ends in a terminator, reads no register that is undefined at a function entry. First case:
 # 0x82689770, the first PC boot's "Call to invalid or unregistered function".
-"0x822397AC" = { }  # 1 instructions, gap sweep
-"0x8224DE5C" = { }  # 1 instructions, gap sweep
-"0x822CE178" = { }  # 1 instructions, gap sweep
-"0x822CFD34" = { }  # 1 instructions, gap sweep
-"0x822F40A0" = { }  # 1 instructions, gap sweep
-"0x82306EC4" = { }  # 1 instructions, gap sweep
-"0x82309310" = { }  # 1 instructions, gap sweep
-"0x8230BDD4" = { }  # 1 instructions, gap sweep
-"0x823127E8" = { }  # 1 instructions, gap sweep
-"0x82312914" = { }  # 1 instructions, gap sweep
-"0x8233E950" = { }  # 1 instructions, gap sweep
-"0x82342784" = { }  # 1 instructions, gap sweep
-"0x82344CE4" = { }  # 1 instructions, gap sweep
-"0x82351450" = { }  # 1 instructions, gap sweep
-"0x823658A4" = { }  # 1 instructions, gap sweep
-"0x82367698" = { }  # 1 instructions, gap sweep
-"0x823676C0" = { }  # 1 instructions, gap sweep
-"0x82372AE4" = { }  # 1 instructions, gap sweep
-"0x8237EAA4" = { }  # 1 instructions, gap sweep
-"0x823D014C" = { }  # 1 instructions, gap sweep
-"0x823D51D4" = { }  # 1 instructions, gap sweep
-"0x823D9214" = { }  # 1 instructions, gap sweep
-"0x823DD038" = { }  # 1 instructions, gap sweep
-"0x824269A8" = { }  # 1 instructions, gap sweep
-"0x8246E22C" = { }  # 1 instructions, gap sweep
-"0x82490300" = { }  # 1 instructions, gap sweep
-"0x8249969C" = { }  # 1 instructions, gap sweep
-"0x824A8300" = { }  # 4 instructions, gap sweep
-"0x824AB400" = { }  # 1 instructions, gap sweep
-"0x824B0560" = { }  # 1 instructions, gap sweep
-"0x82554EC8" = { }  # 1 instructions, gap sweep
-"0x82555A0C" = { }  # 1 instructions, gap sweep
-"0x82561A70" = { }  # 1 instructions, gap sweep
-"0x82561AA0" = { }  # 1 instructions, gap sweep
-"0x825722F8" = { }  # 2 instructions, gap sweep
-"0x825DCC84" = { }  # 1 instructions, gap sweep
-"0x8264E2C0" = { }  # 1 instructions, gap sweep
-"0x82650308" = { }  # 1 instructions, gap sweep
-"0x8265429C" = { }  # 1 instructions, gap sweep
-"0x82654DB8" = { }  # 1 instructions, gap sweep
-"0x82654DE8" = { }  # 1 instructions, gap sweep
-"0x82658AD4" = { }  # 1 instructions, gap sweep
-"0x8265A30C" = { }  # 1 instructions, gap sweep
-"0x8265A32C" = { }  # 1 instructions, gap sweep
-"0x8266B914" = { }  # 1 instructions, gap sweep
-"0x8266BA8C" = { }  # 1 instructions, gap sweep
-"0x82672C64" = { }  # 1 instructions, gap sweep
-"0x82672C84" = { }  # 1 instructions, gap sweep
-"0x8267327C" = { }  # 1 instructions, gap sweep
-"0x82677A6C" = { }  # 1 instructions, gap sweep
-"0x82677A90" = { }  # 1 instructions, gap sweep
-"0x82689770" = { }  # 11 instructions, gap sweep
-"0x826A24F0" = { }  # 11 instructions, gap sweep
-"0x82702138" = { }  # 1 instructions, gap sweep
-"0x82702164" = { }  # 1 instructions, gap sweep
-"0x8270218C" = { }  # 1 instructions, gap sweep
-"0x827021B4" = { }  # 1 instructions, gap sweep
-"0x827021DC" = { }  # 1 instructions, gap sweep
-"0x82702268" = { }  # 1 instructions, gap sweep
-"0x82702290" = { }  # 1 instructions, gap sweep
-"0x827022BC" = { }  # 1 instructions, gap sweep
-"0x827022E4" = { }  # 1 instructions, gap sweep
-"0x8270230C" = { }  # 1 instructions, gap sweep
-"0x82702334" = { }  # 1 instructions, gap sweep
-"0x82702358" = { }  # 1 instructions, gap sweep
-"0x82702380" = { }  # 1 instructions, gap sweep
-"0x827023AC" = { }  # 1 instructions, gap sweep
-"0x827023D4" = { }  # 1 instructions, gap sweep
-"0x8270B108" = { }  # 1 instructions, gap sweep
-"0x8271A7E0" = { }  # 1 instructions, gap sweep
-"0x82722300" = { }  # 1 instructions, gap sweep
-"0x82722338" = { }  # 1 instructions, gap sweep
-"0x8276D688" = { }  # 1 instructions, gap sweep
-"0x8277BB1C" = { }  # 1 instructions, gap sweep
-"0x827CA96C" = { }  # 1 instructions, gap sweep
-"0x827F0674" = { }  # 1 instructions, gap sweep
-"0x827F572C" = { share_registers = true }  # 8 instructions, gap sweep; share_registers: reads r31 its parent set up
-"0x8285E96C" = { }  # 1 instructions, gap sweep
-"0x828ADBD0" = { }  # 2 instructions, gap sweep
-"0x828B3B40" = { }  # 1 instructions, gap sweep
-"0x828B3B78" = { }  # 1 instructions, gap sweep
-"0x828BA68C" = { }  # 1 instructions, gap sweep
-"0x828CA298" = { }  # 1 instructions, gap sweep
-"0x828F1190" = { }  # 1 instructions, gap sweep
-"0x828F2D2C" = { }  # 1 instructions, gap sweep
+"0x821C5D40" = { }  # 1 instructions, gap sweep
+"0x821C6DBC" = { }  # 1 instructions, gap sweep
+"0x821DC1AC" = { }  # 1 instructions, gap sweep
+"0x821E4FCC" = { }  # 1 instructions, gap sweep
+"0x821FFBE4" = { }  # 1 instructions, gap sweep
+"0x8221CB2C" = { }  # 1 instructions, gap sweep
+"0x8222C870" = { }  # 1 instructions, gap sweep
+"0x82239124" = { }  # 1 instructions, gap sweep
+"0x8223D388" = { }  # 1 instructions, gap sweep
+"0x82249B68" = { }  # 1 instructions, gap sweep
+"0x822594CC" = { }  # 1 instructions, gap sweep
+"0x822931A4" = { }  # 1 instructions, gap sweep
+"0x822E3340" = { }  # 1 instructions, gap sweep
+"0x822F7F1C" = { }  # 1 instructions, gap sweep
+"0x82306B54" = { }  # 1 instructions, gap sweep
+"0x823088C8" = { }  # 1 instructions, gap sweep
+"0x82308BC8" = { }  # 1 instructions, gap sweep
+"0x8230AE14" = { }  # 1 instructions, gap sweep
+"0x8230B698" = { }  # 1 instructions, gap sweep
+"0x82319998" = { }  # 1 instructions, gap sweep
+"0x82320FDC" = { }  # 1 instructions, gap sweep
+"0x82340AAC" = { }  # 1 instructions, gap sweep
+"0x82346B10" = { }  # 1 instructions, gap sweep
+"0x823477E0" = { }  # 1 instructions, gap sweep
+"0x82347910" = { }  # 1 instructions, gap sweep
+"0x82347BE8" = { }  # 1 instructions, gap sweep
+"0x82347C10" = { }  # 1 instructions, gap sweep
+"0x82347C50" = { }  # 1 instructions, gap sweep
+"0x8234CD94" = { }  # 1 instructions, gap sweep
+"0x8234F97C" = { }  # 1 instructions, gap sweep
+"0x82353A98" = { }  # 1 instructions, gap sweep
+"0x82356848" = { }  # 1 instructions, gap sweep
+"0x8235EA08" = { }  # 1 instructions, gap sweep
+"0x8235F2D8" = { }  # 1 instructions, gap sweep
+"0x8236A9F8" = { }  # 1 instructions, gap sweep
+"0x8236EC28" = { }  # 1 instructions, gap sweep
+"0x82375ED0" = { }  # 1 instructions, gap sweep
+"0x8238B858" = { }  # 1 instructions, gap sweep
+"0x8238B948" = { }  # 1 instructions, gap sweep
+"0x8238F5F4" = { }  # 1 instructions, gap sweep
+"0x8238F6D4" = { }  # 1 instructions, gap sweep
+"0x8242CC40" = { }  # 1 instructions, gap sweep
+"0x82480E20" = { }  # 1 instructions, gap sweep
+"0x82480E68" = { }  # 1 instructions, gap sweep
+"0x824893C8" = { }  # 1 instructions, gap sweep
+"0x8248A3D8" = { }  # 1 instructions, gap sweep
+"0x824AAEA8" = { }  # 1 instructions, gap sweep
+"0x824AAF28" = { }  # 1 instructions, gap sweep
+"0x824ACB50" = { }  # 1 instructions, gap sweep
+"0x824ACBAC" = { }  # 1 instructions, gap sweep
+"0x824D3600" = { }  # 1 instructions, gap sweep
+"0x824D38D8" = { }  # 1 instructions, gap sweep
+"0x824D3D44" = { }  # 1 instructions, gap sweep
+"0x824DF800" = { }  # 1 instructions, gap sweep
+"0x824DFDD8" = { }  # 1 instructions, gap sweep
+"0x824E2A04" = { }  # 1 instructions, gap sweep
+"0x824E48E0" = { }  # 1 instructions, gap sweep
+"0x824E4A08" = { }  # 1 instructions, gap sweep
+"0x824E4A98" = { }  # 1 instructions, gap sweep
+"0x824E4B78" = { }  # 1 instructions, gap sweep
+"0x824E4D44" = { }  # 1 instructions, gap sweep
+"0x824E4E2C" = { }  # 1 instructions, gap sweep
+"0x82514D10" = { }  # 1 instructions, gap sweep
+"0x8253445C" = { }  # 1 instructions, gap sweep
+"0x8253448C" = { }  # 1 instructions, gap sweep
+"0x825383F4" = { }  # 1 instructions, gap sweep
+"0x82538424" = { }  # 1 instructions, gap sweep
+"0x82538454" = { }  # 1 instructions, gap sweep
+"0x82538484" = { }  # 1 instructions, gap sweep
+"0x82538524" = { }  # 1 instructions, gap sweep
+"0x82538554" = { }  # 1 instructions, gap sweep
+"0x82538584" = { }  # 1 instructions, gap sweep
+"0x82559208" = { }  # 1 instructions, gap sweep
+"0x8257736C" = { }  # 1 instructions, gap sweep
+"0x82582330" = { }  # 1 instructions, gap sweep
+"0x82588A10" = { }  # 1 instructions, gap sweep
+"0x82612698" = { }  # 1 instructions, gap sweep
+"0x8262B814" = { }  # 2 instructions, gap sweep
+"0x8262B908" = { }  # 2 instructions, gap sweep
+"0x8262B980" = { }  # 2 instructions, gap sweep
+"0x8262B9F8" = { }  # 2 instructions, gap sweep
+"0x8262BA70" = { }  # 2 instructions, gap sweep
+"0x826422D0" = { }  # 1 instructions, gap sweep
+"0x8264230C" = { }  # 1 instructions, gap sweep
+"0x826569AC" = { }  # 1 instructions, gap sweep
+"0x82666348" = { }  # 1 instructions, gap sweep
+"0x826671C0" = { }  # 1 instructions, gap sweep
+"0x82681A68" = { }  # 1 instructions, gap sweep
+"0x82683AC8" = { }  # 1 instructions, gap sweep
+"0x8270AE48" = { }  # 1 instructions, gap sweep
+"0x8270E764" = { }  # 1 instructions, gap sweep
+"0x8270EE34" = { }  # 1 instructions, gap sweep
+"0x82710510" = { }  # 1 instructions, gap sweep
+"0x827132D0" = { }  # 1 instructions, gap sweep
+"0x82713304" = { }  # 1 instructions, gap sweep
+"0x82713330" = { }  # 1 instructions, gap sweep
+"0x82713368" = { }  # 1 instructions, gap sweep
+"0x827149C4" = { }  # 1 instructions, gap sweep
+"0x82717108" = { }  # 1 instructions, gap sweep
+"0x82718B68" = { }  # 1 instructions, gap sweep
+"0x82718BB8" = { }  # 1 instructions, gap sweep
+"0x82718C58" = { }  # 1 instructions, gap sweep
+"0x8272F64C" = { }  # 1 instructions, gap sweep
+"0x827580F4" = { }  # 1 instructions, gap sweep
+"0x827C7750" = { }  # 1 instructions, gap sweep
+"0x827CE750" = { }  # 1 instructions, gap sweep
+"0x827D19EC" = { }  # 1 instructions, gap sweep
+"0x827D1B20" = { }  # 1 instructions, gap sweep
+"0x827D20D8" = { }  # 1 instructions, gap sweep
+"0x827D30A4" = { }  # 1 instructions, gap sweep
+"0x827D32B8" = { }  # 1 instructions, gap sweep
+"0x827D37E8" = { }  # 1 instructions, gap sweep
+"0x827E94EC" = { }  # 1 instructions, gap sweep
+"0x828281B8" = { }  # 1 instructions, gap sweep
+"0x82828D50" = { }  # 1 instructions, gap sweep
+"0x8282B3D0" = { }  # 1 instructions, gap sweep
+"0x8282DC60" = { }  # 1 instructions, gap sweep
+"0x82834658" = { }  # 1 instructions, gap sweep
+"0x828435A0" = { }  # 1 instructions, gap sweep
+"0x82852F30" = { }  # 1 instructions, gap sweep
+"0x82852F5C" = { }  # 1 instructions, gap sweep
+"0x8285832C" = { }  # 1 instructions, gap sweep
+"0x8285BEFC" = { }  # 1 instructions, gap sweep
+"0x8285F3B4" = { }  # 1 instructions, gap sweep
+"0x82867294" = { }  # 1 instructions, gap sweep
+"0x82867304" = { }  # 1 instructions, gap sweep
+"0x8287E558" = { }  # 1 instructions, gap sweep
+"0x82887B10" = { }  # 16 instructions, gap sweep
+"0x82887C18" = { }  # 9 instructions, gap sweep
+"0x828AE3C4" = { }  # 1 instructions, gap sweep
+"0x828AFE24" = { }  # 1 instructions, gap sweep
+"0x828B9D24" = { }  # 1 instructions, gap sweep
+"0x828B9D44" = { }  # 1 instructions, gap sweep
+"0x828BD34C" = { }  # 1 instructions, gap sweep
+"0x828BD668" = { }  # 1 instructions, gap sweep
+"0x828BDD78" = { }  # 1 instructions, gap sweep
+"0x828BDE18" = { }  # 1 instructions, gap sweep
+"0x828C28F8" = { }  # 2 instructions, gap sweep
+"0x828C3E68" = { }  # 1 instructions, gap sweep
+"0x828C3E90" = { }  # 1 instructions, gap sweep
+"0x828C3EB0" = { }  # 1 instructions, gap sweep
+"0x828C4AE8" = { }  # 1 instructions, gap sweep
+"0x828C59BC" = { }  # 1 instructions, gap sweep
+"0x828E0334" = { }  # 1 instructions, gap sweep
+"0x828F5EF8" = { }  # 1 instructions, gap sweep
+"0x828F5F20" = { }  # 1 instructions, gap sweep
+"0x828F5F48" = { }  # 1 instructions, gap sweep
+"0x82917054" = { }  # 1 instructions, gap sweep
+"0x8291706C" = { }  # 1 instructions, gap sweep
+"0x82917084" = { }  # 1 instructions, gap sweep
+"0x82925A68" = { }  # 27 instructions, gap sweep
+"0x8292F744" = { }  # 1 instructions, gap sweep
+"0x8294D228" = { }  # 2 instructions, gap sweep
+"0x8294D484" = { }  # 1 instructions, gap sweep
+"0x82959624" = { }  # 1 instructions, gap sweep
+"0x8295ABB0" = { }  # 11 instructions, gap sweep
+"0x8298525C" = { }  # 1 instructions, gap sweep
+"0x8298BB14" = { }  # 1 instructions, gap sweep
+"0x8298BB2C" = { }  # 1 instructions, gap sweep
+"0x8298C2A0" = { }  # 1 instructions, gap sweep
+"0x8298C2C8" = { }  # 1 instructions, gap sweep
+"0x829987AC" = { }  # 1 instructions, gap sweep
+"0x829D7194" = { }  # 1 instructions, gap sweep
+"0x829D73F4" = { }  # 1 instructions, gap sweep
+"0x829E1378" = { }  # 25 instructions, gap sweep
+"0x829E24F8" = { }  # 27 instructions, gap sweep
+"0x829F1414" = { }  # 1 instructions, gap sweep
+"0x829FA6B8" = { }  # 1 instructions, gap sweep
+"0x829FEAE8" = { }  # 8 instructions, gap sweep
+"0x82A02D78" = { }  # 1 instructions, gap sweep
+"0x82A104F0" = { }  # 3 instructions, gap sweep
+"0x82A1EF98" = { }  # 1 instructions, gap sweep
+"0x82A342C4" = { }  # 1 instructions, gap sweep
+"0x82A65F24" = { }  # 1 instructions, gap sweep
+"0x82AB64E0" = { }  # 1 instructions, gap sweep
+"0x82ABC900" = { }  # 1 instructions, gap sweep
+"0x82AEB07C" = { }  # 1 instructions, gap sweep
+"0x82AEB0AC" = { }  # 1 instructions, gap sweep
+"0x82AF2588" = { }  # 1 instructions, gap sweep
+"0x82AF26C4" = { }  # 1 instructions, gap sweep
+"0x82AF3020" = { }  # 1 instructions, gap sweep
+"0x82AF34D4" = { }  # 1 instructions, gap sweep
+"0x82AF5F08" = { }  # 1 instructions, gap sweep
+"0x82AF7D88" = { }  # 1 instructions, gap sweep
+"0x82AFCEB0" = { }  # 1 instructions, gap sweep
+"0x82B069AC" = { }  # 1 instructions, gap sweep
+"0x82B09160" = { }  # 1 instructions, gap sweep
+"0x82B0BB00" = { }  # 1 instructions, gap sweep
+"0x82B0BCC4" = { }  # 1 instructions, gap sweep
+"0x82B0C128" = { }  # 1 instructions, gap sweep
+"0x82B0CB50" = { }  # 1 instructions, gap sweep
+"0x82B0CC20" = { }  # 1 instructions, gap sweep
+"0x82B17308" = { }  # 1 instructions, gap sweep
+"0x82B199CC" = { }  # 1 instructions, gap sweep
+"0x82B19A0C" = { }  # 1 instructions, gap sweep
+"0x82B2D178" = { }  # 1 instructions, gap sweep
+"0x82B3ADA8" = { }  # 1 instructions, gap sweep
+"0x82B44454" = { }  # 1 instructions, gap sweep
+"0x82B4FC98" = { }  # 4 instructions, gap sweep
+"0x82B6FAE8" = { }  # 10 instructions, gap sweep
+"0x82B70DA4" = { }  # 1 instructions, gap sweep
+"0x82B7C990" = { }  # 1 instructions, gap sweep
+"0x82B7CF58" = { }  # 1 instructions, gap sweep
+"0x82B91C4C" = { }  # 1 instructions, gap sweep
+"0x82BA4984" = { }  # 1 instructions, gap sweep
+"0x82BBB454" = { }  # 1 instructions, gap sweep
+"0x82BEE684" = { }  # 1 instructions, gap sweep
+"0x82C3E8FC" = { }  # 1 instructions, gap sweep
+"0x82C3E920" = { }  # 1 instructions, gap sweep
+"0x82C3E948" = { }  # 1 instructions, gap sweep
+"0x82C3E970" = { }  # 1 instructions, gap sweep
+"0x82C463E4" = { }  # 1 instructions, gap sweep
+"0x82C46508" = { }  # 1 instructions, gap sweep
+"0x82C46530" = { }  # 1 instructions, gap sweep
+"0x82C46558" = { }  # 1 instructions, gap sweep
+"0x82C7A888" = { }  # 1 instructions, gap sweep
+"0x82C7A944" = { }  # 1 instructions, gap sweep
+"0x82C7C028" = { }  # 1 instructions, gap sweep
+"0x82C7C058" = { }  # 1 instructions, gap sweep
+"0x82CA8768" = { }  # 15 instructions, gap sweep
+"0x82CEAC28" = { }  # 7 instructions, gap sweep
+"0x82D09C34" = { }  # 1 instructions, gap sweep
+"0x82D1E874" = { }  # 1 instructions, gap sweep
+"0x82D1E89C" = { }  # 1 instructions, gap sweep
+"0x82F2A234" = { }  # 1 instructions, gap sweep
+"0x82F2A794" = { }  # 1 instructions, gap sweep
+"0x82F2E32C" = { }  # 1 instructions, gap sweep
 
-# Removed (2026-10-30, the codegen after the first gap sweep: "Jump target ... unresolved at bctr" / "Unresolved conditional
-# branch"): 0x823086E8, 0x8230DCDC, 0x82403060, 0x82454254, 0x8255BCD4, 0x82707588, 0x82710110 (the pointer sweep took the
-# lis/addi that builds a jump table base 0x14 bytes before the cases, right after the bctr, for a callback: they are
-# case code of their parent), and the gap-sweep entries 0x82244070, 0x82462554, 0x824627AC, 0x8271D1CC, 0x8271D1D0,
-# 0x8271D204, 0x8271D210 (blocks inside a parent the scanner had not reached: their parents branch across them).
+# Complete functions in unclaimed gaps without a pointer the pointer sweep sees (tools/gap_sweep.py pass 2): the scratch listing fits in the gap (or continues only into a registered tail it branches
+# to), ends in a terminator, reads no register that is undefined at a function entry. First case:
+# 0x82689770, the first PC boot's "Call to invalid or unregistered function".
+"0x8294D230" = { }  # 2 instructions, gap sweep
 
-# katamari-nx (2026-10-30, the first boot with the gap sweep: "exception C000001D" in sub_8222E438): a dispatch through
-# a table of five function starts (0x82A196A8: 0x8222E460, 0x8222E530, 0x8222E578, 0x8222E530, 0x82997420) indexed by the word at
-# 0x82B095E0 (lwz r10; rlwinm r10,r10,2,0,29; lwzx r11,r10,r11; mtctr r11; bctr). The generator made it a switch on
-# the loaded address (r11) with cases 0-3, so every call fell to the trap. As a table on r10 (the index already times
-# 4): the five targets at 0, 4, 8, 12 and 16, the labels between them never taken. A state machine: each handler adds 1 to the
-# index; the fifth entry is `li r3,1; blr` (done): the first try with four entries trapped at index 4.
-# tools/switch_check.py listed it under
-# "no bound in the code"; the six others there switch on their index registers.
-[[switch_tables]]
-address = 0x8222E454
-register = 10
-labels = [0x8222E460, 0x8222E460, 0x8222E460, 0x8222E460, 0x8222E530, 0x8222E530, 0x8222E530, 0x8222E530, 0x8222E578, 0x8222E578, 0x8222E578, 0x8222E578, 0x8222E530, 0x8222E530, 0x8222E530, 0x8222E530, 0x82997420]
+# Complete functions in unclaimed gaps without a pointer the pointer sweep sees (tools/gap_sweep.py pass 3): the scratch listing fits in the gap (or continues only into a registered tail it branches
+# to), ends in a terminator, reads no register that is undefined at a function entry. First case:
+# 0x82689770, the first PC boot's "Call to invalid or unregistered function".
+"0x8294D238" = { }  # 5 instructions, gap sweep

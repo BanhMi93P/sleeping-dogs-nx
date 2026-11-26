@@ -1,6 +1,7 @@
 # Game-derived content: never commit
 assets/
 app/assets/
+app/cache/
 app/generated/*
 !app/generated/rexglue.cmake
 app/out/
@@ -30,6 +31,10 @@ dist/switch/banjo-nx/*.bin
 dist/switch/banjo-nx/cache/
 dist/switch/banjo-nx/newlogs*/
 dist/switch/banjo-nx/capturas/
+dist/switch/Sleeping_Dogs-nx/*.bin
+dist/switch/Sleeping_Dogs-nx/cache/
+dist/switch/Sleeping_Dogs-nx/newlogs*/
+dist/switch/Sleeping_Dogs-nx/capturas/
 deko3d_shaders*.bin
 pipeline_list*.bin
 vfs_index*.bin

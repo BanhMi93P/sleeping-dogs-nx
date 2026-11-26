@@ -1,0 +1,70 @@
+# Sleeping Dogs (TU1 0.0.1.12, TitleID 0x53510811, MediaID 0x6364795C)
+# XDK 2.0.21076.16384 D3D9 Hook & Constant Map (Hybrid Native/Guest Model matching DmC XDK 21119)
+#
+# Format: Category | Function / Symbol | Sleeping Dogs TU1 VA | DmC XDK 21119 VA | Role / Verification Notes
+
+[Device Lifecycle & Sync (hooks/device.cpp)]
+HOOK_RAW | Direct3D_CreateDevice                     | 0x82BD4580 | 0x82535A70 | Allocates 0x6080 (align 128); calls __imp__sub_82BD4580 w/ NoHardware(2), init +0x5F8C..+0x5F98 list head, CS0/CS1, VdGlobalDevice, PerfFreq, InitializePresentationParameters & InitializeApiState
+IMPORT   | D3D::InitializePresentationParameters     | 0x82BE81F0 | 0x82544930 | Called by SdCreateDevice for title device (creates AutoFrontBuffer +0x3B80, AutoBackBuffer +0x3B84, AutoDepthStencil +0x3B7C)
+IMPORT   | D3D::InitializeApiState                   | 0x82BE7820 | 0x82544650 | Called by SdCreateDevice for title device (populates dispatch tables +0x40..+0x408 from 0x82FCBB58 & 0x82FCC018)
+HOOK     | D3D_SynchronizeToPresentationInterval     | 0x82BD87C8 | 0x82538438 | Sets kSwapFlagPending (+0x2B3D |= 0x10) without guest vblank stall (3 callers: 0x82BD8A50, 0x82BD8ABC, tail 0x82BD8C84)
+HOOK     | D3DDevice_SynchronizeToPresentationInterval | 0x82BD8C80 | —          | Wrapper `li r4, 0; b 0x82BD87C8` called at 0x82870544 (frame loop) & 0x82BF2AB8
+HOOK     | CDevice::KickOff                          | 0x82BDCF18 | 0x825408E8 | Flushes deferred vertices, runs callbacks, kicks fence, rewinds ring (118 direct callers)
+HOOK     | CDevice::KickOffSegment                   | 0x82BDCBD8 | 0x825404B8 | Inner segment flush -> KickOff_hook
+HOOK     | CDevice::BeginRingSegment                 | 0x82BDBE38 | 0x8253FAA0 | Allocates/advances ring segment -> KickOffSegment_hook (3 callers: Swap, KickOffSegment, BeginRingBig)
+HOOK     | CDevice::BeginRingBig                     | 0x82BDD150 | 0x8253F308 | Rewinds stub ring if limit exceeded (14 callers)
+HOOK     | D3D::RingBufferDeviceAllocate             | 0x82BDB908 | 0x8253F900 | Allocates from rotating 1 MiB scratch ring (*pSize at r5, Alignment at r6)
+HOOK     | CDevice::AllocateInlineData               | 0x82BDBD50 | 0x8253F6D0 | Inline allocation (Dwords at r4, Alignment at r5; 14 callers)
+HOOK     | D3DDevice_SetRingBufferParameters         | 0x82BDD298 | 0x82541060 | Returns S_OK keeping stub ring sink intact (only VdInitializeRingBuffer caller at 0x82BDD42C)
+HOOK     | D3DDevice_Swap                            | 0x82BD8C88 | 0x82539188 | Queues host Swap + Profiler frame boundary + frame limiter (only VdSwap caller 0x82BD9010; called at 0x8287055C, 0x82BF2AC8)
+HOOK     | CDevice::BlockOnFence                     | 0x82BDBB38 | 0x825409E8 | Waits for render thread fence completion via WaitForFenceProgress
+HOOK     | CBlocker::Check                           | 0x82BD3D60 | 0x82535670 | Returns 0 (prevents 5s GPU hang trap)
+HOOK     | D3DDevice_IsFencePending                  | 0x82BDD058 | 0x82540F60 | Polls/kicks global device fence via VdGlobalDevice
+HOOK     | D3DDevice_InsertCallback                  | 0x82BDD240 | 0x82540590 | Runs/queues guest DPC callbacks safely on host (4 callers: 0x82870490, 0x82870528, 0x828745B4, 0x82BD9C2C)
+HOOK     | D3DDevice_BlockUntilIdle                  | 0x82BDD1C8 | —          | Blocks on current fence (caller 0x828729D4)
+HOOK_RAW | IDirect3DQuery9::Issue                    | 0x82BE3200 | 0x8253B650 | Sets qbytes[20] (+0x14) |= 0xC0 on D3DISSUE_END, returns S_OK (2 callers: 0x82875248, 0x82875AE8)
+
+[Draws, Clear, Resolve, Tiling (hooks/draw.cpp)]
+HOOK     | D3DDevice_DrawVertices                    | 0x82BE1CC0 | 0x8253A4B0 | Queues/records non-indexed vertex draw
+HOOK     | D3DDevice_DrawIndexedVertices             | 0x82BE20D8 | 0x8253A8C8 | Queues/records indexed draw
+HOOK     | D3DDevice_DrawVerticesUP                  | 0x82BE1698 | 0x82539E78 | Queues/records user-pointer vertex draw
+HOOK     | D3DDevice_BeginVertices                   | 0x82BE11D8 | 0x825399B8 | Allocates deferred scratch vertex block, stores m_pRing in +0x3614
+HOOK_RAW | D3DDevice_BeginIndexedVertices            | 0x82BE16E0 | 0x82539EC0 | ppVertexData at caller stack ctx.r1.u32 + 84 (0x104 - 0xB0 = 0x54)
+HOOK     | D3DDevice_EndVertices                     | 0x82BE11C8 | 0x8253A400 | Restores m_pRing from +0x3614, flushes deferred vertices/indices
+HOOK_RAW | D3DDevice_DrawIndexedVerticesUP           | 0x82BE1C20 | 0x8253A410 | VertexStreamZeroStride at caller stack ctx.r1.u32 + 84
+HOOK_RAW | D3DDevice_ClearF                          | 0x82BE0FD0 | 0x82537888 | Z in f1 (r7 slot), Stencil in r8; queues host Clear + calls __imp__sub_82BE0FD0
+HOOK_RAW | D3DDevice_Resolve                         | 0x82BE66D8 | 0x8253F2D0 | ClearZ in f1, ClearStencil at caller stack ctx.r1.u32 + 92 (0xFC - 0xA0 = 0x5C); queues host Resolve + calls __imp__sub_82BE66D8
+HOOK_RAW | D3DDevice_BeginTiling                     | 0x82BD9680 | —          | Uses BeginTilingImpl (sets tile extents & tiles, clears host/guest); ABI: r3=dev,r4=flags,r5=cnt,r6=rects,r7=col,f1=z,r9=sten
+HOOK_RAW | D3DDevice_EndTiling                       | 0x82BD99F0 | —          | Uses EndTilingImpl (resolves tiles cleanly without guest ring packet writes); ABI: r3=dev,r4=fl,r5=rects,r6=dst,r7=col,f1=z,r9=sten,r10=params
+
+[Resource Destruction & Shaders (hooks/resource.cpp, hooks/shader.cpp)]
+HOOK_RAW | D3DResource_Destroy                       | 0x82BDE208 | 0x8252E838 | Queues host release (surface/texture/shader/declaration) + calls __imp__sub_82BDE208
+HOOK_RAW | XGRegisterVertexShader                    | 0x82BDB258 | 0x825368A0 | Calls __imp__sub_82BDB258 + RegisterGuestShader(shader, physical, false)
+HOOK_RAW | XGRegisterPixelShader                     | 0x82BDA8F0 | 0x82536668 | Calls __imp__sub_82BDA8F0 + RegisterGuestShader(shader, physical, true)
+HOOK_RAW | D3DDevice_CreateVertexDeclaration         | 0x82BDAE50 | 0x82536C70 | Calls __imp__sub_82BDAE50 + RegisterGuestDeclaration(decl, elements)
+
+[State, Constants, Streams & State Tables (hooks/state.cpp)]
+HOOK_RAW | D3DDevice_SetVertexShaderConstantF        | 0x82BDA740 | 0x825363F0 | Updates VertexShaderF[start..+count] (+0x780) & m_Pending[0] |= r7.u64
+HOOK_RAW | D3DDevice_SetPixelShaderConstantF         | 0x82BDA818 | —          | Updates PixelShaderF[start..+count] (+0x1780) & m_Pending[1] |= r7.u64
+HOOK     | D3DDevice_SetIndices                      | 0x82BD6E48 | 0x82532B50 | Updates IndexBuffer (+0x320C) + dirty bits
+HOOK     | D3DDevice_SetStreamSource                 | 0x82BD6D28 | 0x82532A30 | Updates StreamSources (+0x3224), StreamStrides (+0x3268), VertexFetch constants
+HOOK     | D3DDevice_SetPixelShader                  | 0x82BDA928 | 0x825366A0 | Updates PixelShader (+0x330C) + applies PS container default constant table
+HOOK     | D3DDevice_SetVertexShader                 | 0x82BDAB30 | 0x82536998 | Updates VertexShader (+0x3310) + applies VS container default constant table
+HOOK     | D3DDevice_SetTexture                      | 0x82BDFD00 | 0x82535418 | Updates Textures (+0x3278) + texture fetch constant
+HOOK     | D3DDevice_SetVertexDeclaration            | 0x82BDAD48 | 0x82536B68 | Updates VertexDeclaration (+0x2FD0) + dirty bits
+TABLE    | RenderState Setters [10..100] (91 hooks)  | 0x82FCBB58 | 0x835D4A20 | All 91 setters mapped via tools/renut_state_tables.py (101/101 paired)
+TABLE    | SamplerState Setters [0..19] (20 hooks)   | 0x82FCC018 | 0x835D4EE0 | All 20 setters mapped via tools/renut_state_tables.py (20/20 paired)
+
+[Verified Guest Constants & Data VAs]
+DATA     | kVdGlobalDeviceImportSlot                 | 0x820009E0 | Title process (KeGetCurrentProcessType() == 2) verified at 0x82BE84EC..0x82BE84F4 (0x820009E4 is System)
+DATA     | kGlobalQwordVa                            | 0x82FCC160 | Qword = 0x0002000052544000, verified at 0x82BE7EF8 (`lis r11, -0x7D03; ld r11, -0x3EA0(r11)`)
+DATA     | kFullViewport                             | 0x820F9CF0 | `{0, 0, 0xFFFF, 0xFFFF, 0.0f, 1.0f}` verified in `.rdata`
+DATA     | kFormatTable                              | 0x82008898 | Exact 64-byte table match with DmC (`0x8227B800`)
+DATA     | kDeviceCapsVa                             | 0x820FA238 | `D3DDevice_GetDeviceCaps` memcpy source (`0x82BE2550`), 304 bytes
+DATA     | GuestGetCurrentThreadId                   | sub_82255540 | Verified at `0x82BE7F00` (`lwz r11,256(r13); lwz r3,332(r11); blr`)
+
+[Verified Unlinked / Not Present in SD]
+INFO     | IDirect3DQuery9::GetData                  | N/A        | 0x8253B900 | Dead-stripped (SD uses CreateQuery 0x82BE4A68 + Issue 0x82BE3200 only; no D3DERR_WASSTILLDRAWING in D3D range)
+INFO     | D3DVertexShader_Bind                      | N/A        | 0x82543770 | Dead-stripped (no +0x380/+0x1C/+0x18 decl bind in XDK 21076 code; Illusion binds VertexDeclarations explicitly)
+INFO     | D3DDevice_DrawIndexedTessellatedVertices  | N/A        | —          | Not called by Illusion renderer
+INFO     | D3DDevice_Present                         | N/A        | —          | Game calls SynchronizeToPresentationInterval (0x82BD8C80) + D3DDevice_Swap (0x82BD8C88) directly

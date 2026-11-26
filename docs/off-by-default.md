@@ -16,7 +16,7 @@ How to turn one on:
 
 ## 1. Fixes for one game that break another game's picture
 
-Correctness fixes, not speed-ups: off because they break a game the base also serves.
+Correctness fixes, and one speed-up (port 161's copy runs): off because they break a game the base also serves.
 
 | Key | What it does | Why it is off | Speed | Who turns it on |
 |---|---|---|---|---|
@@ -25,6 +25,7 @@ Correctness fixes, not speed-ups: off because they break a game the base also se
 | `blur_renut_wipe_overwritten` (A/B 218, port 76) | vivapinata-nx's EDRAM wipe (a clear through another layout, applied at the wiped target's next resolve) by exact tile spans, and skipped when another view over the same tiles drew or cleared after it. Blur's frame came out black with the old rule. | vivapinata-nx (2026-11-11), against the SDK's emulated GPU: its fade frames at the attract mode's cuts came out 5-8 % white (fog) with it on, 0 % off and on the reference. The case it misses: a clear through another layout at the same EDRAM base that covers every tile of the mask's target. Off = vivapinata-nx's rule (port 77). | A fix, not a speed-up | blur-nx |
 | `banjo_renut_replay_inherits` (halo3-nx) | A replayed command buffer draws with the running device plus only what its recording set, as on the console. Off, each recording's whole device is used, and a recording on a device of its own (Halo 3's no-hardware device) has no targets, so its draws are dropped. | vivapinata-nx (2026-11-11): a hard shadow under its title logo with it on (2,378 dark grass pixels at 21 s), 0 off and on the emulated GPU; its mask's normal frames 5-9 % white on, 2.4-5.9 % off (the reference 2.5-5 %). Port 67's set_words fix does not cure it. Off since port 77. | A fix, not a speed-up | halo3-nx, and any game that records on a device of its own |
 | `blur_renut_edram_inherit` (A/B 220, port 76) | Before a draw that keeps part of its target (a partial write mask, or blending), the target takes what other views wrote over its EDRAM tiles since (a full-target copy draw; Blur's motion-blurred frames). | vivapinata-nx (2026-11-11), on the console: a band of garbage tiles over the top 960x48 pixels of its title screen (12x3 EDRAM tiles, dark scrambled scene content), at first entry and after every attract fly-through; off, none; the PC (D3D12) shows none either way, so it is the deko3d side (port 76 added the multisampled source's bind there). Off since port 86. | A fix, not a speed-up (it adds a copy draw) | blur-nx |
+| `banjo_deko3d_copy_run_barriers` (port 161; off since port 250) | After a Full barrier, no barrier between back-to-back buffer copies (deko3d's copy engine was taken to run them one at a time). Off: a barrier before every copy, as before port 161. | blur-nx (2026-11-21), its console bisect, one Barcelona Oval race each, then release-NRO burst races: with it on, rainbow colour fringes on the car, the mirror and the scenery (the bug's signature) in 4 of 5 races, among them the release NRO as players run it (the installer's GLSL package, a warm DKSH cache: 1 shot of 42 with strong fringes); off, none in 4 of 4, among them two release-NRO burst races of 38 and 42 shots. A dithered, grainy car (the number plate a white blob) is Blur's own dissolve effect, seen with it off too. A player's blur-nx issue reports it in the release (the car blurry, warping, glitching). The NRO's own GLSL package and an empty DKSH cache make it show reliably; the two packages' shaders are the same in logic, so the trigger is timing (shader compiles beside the race), not shader content, and every port is exposed. Why is not known (blur-nx's guess: copies that depend on one another, or on GPU writes since the last Full barrier, are not ordered without the barrier). This is the ghosting port 181 blamed on the texture park | A speed-up, not a fix: fewer gpfifo entries (each Full barrier is 2; fnxf_xiii had 675 copy-kernel draws fenced before and after). Off adds them back; port 157 sends a refused submission again in parts. The frame time with it off is not measured | none here; a game that wants it checks its picture with an empty DKSH cache and its NRO's own GLSL package first |
 | `banjo_renut_blend_skip` (banjo_gpu_blend_skip) | Skips blending where it cannot change the pixel. | Off since banjo-nx package 30: it broke the depth of field (with banjo_gpu_bool_spec) and the deko3d renderer's river water in Banjo. | A speed-up (GPU), not measured since | none so far |
 
 ## 2. Faster forms that are not exact
@@ -63,6 +64,56 @@ blur-nx's console +4.6 % fps (21.13 -> 22.10, ABBA), CPU 155 -> 147 ms a frame. 
 matters (a division or normalisation of the value, a guard against zero, a replay's simulation) builds its Switch
 folder with `-DBLUR_FPCR_ONE_MODE=OFF`. A compile-time switch: a PGO profile is trained with the setting it ships with.
 
+### 2a. How to check them on a game
+
+One PC run counts what most of these forms would change in a game. The counters are in the PC build only
+(`REX_DIET_CENSUS_ON`; the Switch build compiles them out, so neither the console nor Ryujinx can count). The PC build
+keeps CG-13 off, so the float mode still switches there and each switch can be checked.
+
+1. Build the PC folder as usual (`tools\build_pc.bat`). `tools/cg13_census.ps1` refuses a folder configured with
+   `BLUR_FPCR_ONE_MODE=ON`.
+2. Play gameplay with the census on, not only menus. In Ridge Racer 6 every denormal came in the race. Either
+   `powershell -File tools\cg13_census.ps1 -Seconds 420 -Script "<the game's input script>"` (or `-Visible` to play it
+   by hand), or the game's own scripted run with `--banjo_diag_runtime_census=true` added, then
+   `tools\cg13_census.ps1 -Log out\pc_runs\<run>\<run>.log` for the verdict.
+3. Read the log's `[census]` lines (each 10 s; the near-exact ones are cumulative, so the last one counts the run):
+   - **CG-13** (`[census] CG-13 (one flush mode)`): the verdict and, when a window met a denormal, the sites by
+     function and line (`tools/census_sites.py --denormal`). `banjo::FormsSelfCheck`'s sites are its own deliberate
+     ones at start-up. For each game site, look at what is done with the small value. A value that only decays, or goes
+     on into VMX code (the 360's VMX flushes it anyway), is harmless. A division, a normalisation, a comparison with
+     zero or a replay's simulation is not. If one matters, build the Switch folder with `-DBLUR_FPCR_ONE_MODE=OFF` and
+     train its PGO profile again.
+   - **Blur's near-exact switches** (`[census] near-exact (cumulative)`): #1 signalling NaNs at float copy stores, #2
+     NaNs into float-to-integer conversions, #17 divisions by zero and INT_MIN / -1, #41 float compares with a NaN, #42
+     vector max/min lanes that would differ, #5 compares copying XER[SO] = 1. 0 for an item means `BLUR_NEAR_EXACT`
+     (or `BLUR_NX_ONLY` for #2 and #42) would change nothing the run played.
+   - **fp_sign_ops' condition** (`[census] FPSCR rounding mode written by the guest`): `tools/fp_sign_ops.py`
+     (`BANJO_GEN_FP_SIGN_OPS`, ON) is exact only while "up or down" stays 0. A negation the compiler folds into the
+     arithmetic next to it is exact in round-to-nearest and toward-zero, not in round-up or round-down. If the count is
+     above 0, find what runs while that mode is set, or build with `-DBANJO_GEN_FP_SIGN_OPS=OFF` (the integer forms
+     back, `REX_FP_SIGN_INTEGER`; no new code generation needed).
+   - `[census] near-exact #32`: the words guest compare-and-swaps wrote, and how many were written by one thread only.
+
+Not counted by anything yet:
+- **Port 72's VMX estimates and fused multiply-add** (`SASRT_VMX_FAST_ESTIMATES`, `SASRT_VMX_FUSED_MADD`): AArch64
+  only, and the PC computes the exact forms, so no PC run sees a difference. What is known: sasrt-nx's console fuzz
+  (64 M lanes each) put vrsqrtefp within 3 ulp and vrefp within 1 ulp of exact, and the fused forms differ in 2.4 %
+  of lanes (one rounding, as the 360's own vmaddfp; the 360's own estimates are good to about 1/4096). A game's
+  exposure can be counted statically: each generated statement carries its guest instruction as a comment (`// vrefp`,
+  `// vrsqrtefp`, `// vlogefp`, `// vexptefp`, `// vmaddfp`, `// vnmsubfp`, and their 128 forms) in
+  `app/generated/*.cpp`.
+- **#232 (`BLUR_LOCALIZE_ABI_TRUST`), the stack-frame elisions, `SASRT_HOT_LR_ELIDE`, -fno-trapping-math and early
+  register allocation:** no census. For the machine copies' forms a guard run compares them with the generated
+  functions (`SASRT_HOT_GUARD_FORMS`, docs/building.md).
+
+Ridge Racer 6 (rr6-nx, 2026-11-22; Lakeshore Drive, about 170 s of race): CG-13 0 denormals in the menus. In the race at
+most 2,765 of about 320,000 FPU-mode regions a second (0.85 %), 0 any-mode cold paths. 92 % of them were tiny rotation
+angles going into a sin / cos rotation builder whose matrices are multiplied in VMX code, so CG-13 stays on. Every
+near-exact item 0 (#42: 0 of 18,460). Rounding up or down written 25 times during the menus and the race load (none in
+the race), through the C runtime's float control from math-library code: fp_sign_ops' condition is not met, and what
+runs in those windows has not been traced yet (at most an ulp, in a few library calls). Its code has the VMX estimates
+and fused multiply-adds in 82 functions.
+
 ## 3. Speed-ups the console measured
 
 All exact. Off because they did not pay on the console, not because they break anything. A game whose frames are
@@ -77,7 +128,12 @@ different may measure them again.
 | `banjo_renut_replay_lookahead` | The next replayed op's lookups prefetched while a draw is drawn. | **Slower:** render thread +2.15 ms a frame (2026-10-27) |
 | `banjo_renut_replay_stream_shaders` | The shader memo's sets prefetched two ops ahead instead of one. | **Slower:** +0.7 ms a frame, 4 of 5 periods worse (run c4, 2026-10-27) |
 | `banjo_renut_texture_slot_skip` | A draw that changes some texture slots keeps the others without a full FillTextures. | **Slower:** render thread +0.64 ms a frame (night_final, 2026-10-28) |
-| `sasrt_gpu_tiled_cache` (A/B 102) | Maxwell's tiled caching (binning), which NVN uses and deko3d leaves off. | **Slower:** +3.96 ms of GPU a frame in vivapinata-nx's garden (19.0 -> 17.7 fps, in-run A/B, run c7, 2026-11-12; its per-item GPU times read faster, but binning moves the work past their timestamps: the frame rate is the measure); sasrt-nx found it no better in its race. The picture was not judged tw2de_nx runs it on: its console, prologue 23.7-23.8 -> 24.9-25.2 fps, GPU 40.4 -> 35.8-36.8 ms a frame (its RGBA16F and 64-bit depth passes are bandwidth bound); kept off here by these two measurements (port 145, 2026-11-16) |
+| `sasrt_gpu_tiled_cache` (A/B 102) | Maxwell's tiled caching (binning), which NVN uses and deko3d leaves off. | **Slower:** +3.96 ms of GPU a frame in vivapinata-nx's garden (19.0 -> 17.7 fps, in-run A/B, run c7, 2026-11-12; its per-item GPU times read faster, but binning moves the work past their timestamps: the frame rate is the measure); sasrt-nx found it no better in its race. The picture was not judged tw2de_nx runs it on: its console, prologue 23.7-23.8 -> 24.9-25.2 fps, GPU 40.4 -> 35.8-36.8 ms a frame (its RGBA16F and 64-bit depth passes are bandwidth bound); kept off here by these two measurements (port 145, 2026-11-16); N&B: GPU +12.5 % a draw (banjo-nx's console c44, 9 of 9 pairs) |
+| `banjo_deko3d_command_stage_float` (port 251, A/B 189) | The command stage and the warm helper float on cores 1-3 instead of the system core. | **Slower:** render thread -1.5 % but all threads' CPU +2.5 % and fps -3.3 % (N&B, banjo-nx's console c44: the game's threads lose time on cores 1-2) |
+| `banjo_deko3d_command_stage_stream_ahead` (port 251, A/B 188; 0 = off) | The command stage prefetches its stream's lines ahead. | **Slower:** GPU +0.4 %, no render-thread gain (N&B, c44) |
+| `banjo_deko3d_cached_commands` (port 251, A/B 173 without the stage) | Command memory CPU-cached and cleaned at each list's end by the render thread. | **Slower** where the render thread sets the frame rate: render thread +0.1 % and +0.9 % a draw, GPU -1 % (N&B c36, c39); with the stage, banjo_deko3d_cached_commands_with_stage (on) does it |
+| `banjo_deko3d_kick_submit` (port 251, A/B 179; off on the Switch) | Lists ended and submitted at the game's kicks. | **Slower:** render thread +1.7 % a draw, fps -2.3 % (N&B, c44); a latency trade: sasrt-nx keeps them on in its settings |
+| `banjo_renut_replay_shader_behind`, `banjo_renut_replay_copy_prefetch`, `banjo_renut_replay_card_prefetch`, `banjo_renut_replay_object_prefetch` (port 251, A/Bs 174-178, 181) | Render-thread prefetch groups (prefetches only). | The ones banjo-nx's in-run A/Bs measured as costing are off (N&B, 2026-11-21) |
 
 ### 3b. No gain on the console
 
@@ -88,14 +144,13 @@ different may measure them again.
 | `banjo_renut_merge_draws` | Consecutive draws that change nothing merged into one host draw. | No effect: Nuts & Bolts has no such draws (the census) |
 | `banjo_renut_inline_line_compare` | An older compare of the pushed shared constants. | No effect since 2026-10-23 (the mask compare replaced it); before that it was **slower**: PushSharedConstants 2.7 -> 4.9 % of the render thread (36q) |
 | `switch_thread_priorities`, `switch_thread_cores` (port 109; empty) | A host priority or core mask for a thread by its name's prefix, set when the thread names itself (`"Game Master=0x3A,JQ Worker 0=0x3A"`; masks `NAME=0xC`). A raised thread is not time-sliced with the game's other threads at 0x3B. | No gain in blur-nx: Game Master and JQ0-2 at 0x3A, 23.47 fps against 23.84 (its four cores full, 377-394 % of 400: the frame follows the CPU); a switch for other games' A/Bs (2026-11-12) |
-| `sasrt_gpu_handover_with_smaa` (A/B 135) | Keeps the colour hand-over (a whole resolve left in the target's image, not copied) while SMAA is on: any texture still sharing SMAA's target is settled before SMAA writes it. The same pixels. | No change in Ridge Racer 6 (12.70 / 12.70 ms parked, 15.66-15.74 / 15.66-15.78 with the pack, 2026-11-09); sasrt-nx measured the hand-over's loss with SMAA on at +0.8 ms of resolves. With SMAA on by default (port 118), a game that draws many whole resolves may measure it again |
 | `sasrt_gpu_lazy_depth_resolve` (A/B 104) | A written compressed depth target decompressed right before something reads it, not each time it leaves the bind point. | No difference: GPU 56.24-56.29 ms on against 56.23-56.29 off (vivapinata-nx's garden, run c7, 2026-11-12) |
 | `rr6_frames_ahead = 2` (port 138; blur-nx's #37) | The game may run two frames ahead of the render thread instead of one. | No gain in blur-nx: 27.52 against 27.54 fps (its console, 2026-11-13) |
 | `audio_switch_pump_frames` (port 152; blur-nx's #196; 0 = off) | 1-4 audio frames back to back per pump tick (port 135's pairs widened); each frame past the first adds 5.3 ms of latency. | No gain in blur-nx at 3 |
 | `thread_semaphore_address_wait` (port 148; blur-nx's audit #10) | A thread blocked on a guest semaphore sleeps on an address, as an event's does (port 65), and a release hands each unit to a blocked thread first. | No gain in blur-nx: 30.47 fps against 30.55 with the batch's others on (one race) |
 | `thread_event_spin` (port 148; blur-nx's audit #13; 0 = off) | A wait on an unsignalled event watches it this many CPU yields before it blocks. | Noise in blur-nx: 30.66 fps at 200 against 30.55 (one race); it trades CPU time |
 | `switch_yield_wake_on_progress` (port 139; blur-nx's #34) | The yield backoff's sleep ends early when the title reports progress (`RexProgressBump`, a hook the title must call). | No gain in blur-nx: 27.73 against 27.63 fps over 6 races each, within the noise |
-| `banjo_renut_texture_park` (port 168; off since port 181) | Keeps a replaced texture (up to 64, 96 MB) and gives its image back when the same address asks for the same layout and content hash: no upload again. | No gain in Blur (0 take-backs from boot to 60 s of racing, its console, 2026-11-18) or Katamari (no "[park]" line). The artifact once blamed on it (ghosting, colour fringes and grain) was a low-frame-rate effect of PGO-instrumented builds at about 15 fps, with the park off too (Blur's correction). A game that uploads again textures it had turns it on (fnxf_xiii: 35 uploads of 36.7 MB in one frame) |
+| `banjo_renut_texture_park` (port 168; off since port 181) | Keeps a replaced texture (up to 64, 96 MB) and gives its image back when the same address asks for the same layout and content hash: no upload again. | No gain in Blur (0 take-backs from boot to 60 s of racing, its console, 2026-11-18) or Katamari (no "[park]" line). The artifact once blamed on it (ghosting, colour fringes and grain) was port 161's `banjo_deko3d_copy_run_barriers` (Blur's bisect of 2026-11-21; off since port 250, section 1); the park was off in those builds. A game that uploads again textures it had turns it on (fnxf_xiii: 35 uploads of 36.7 MB in one frame) |
 | `banjo_deko3d_uam_pressure` (port 163) | uam's register pressure passes (another DKSH cache file). | No gain in Blur (its console, uncapped Barcelona, its shader cache filled): 30.63 and 31.16 fps against 31.19 without, GPU 29.84 and 29.21 ms a frame against 28.94 |
 
 ## 4. Trials: off until tried on the console, or because the emulator stalls with them
@@ -107,12 +162,14 @@ different may measure them again.
 | `BLUR_LOCALIZE_PROMOTED_MEMBERS=1` (environment at post-codegen; port 136, blur-nx's M-25) | Promoted indirect-call targets allowed into the machine copies' closures. | Parked by blur-nx: with it on its guarded PC boots hung, and copies of promoted targets wrote back r12 where the original leaves it (harmless by the ABI, but the guard flags it). | Not measured |
 | `audio_xma_kick_wake_idle_only` (port 139; blur-nx's #65) | An XMA kick signals the decoder's worker only when it waits (a seq_cst handshake; the worker checks for pending work again before it waits). | Not measured on a console yet. | Fewer wake-ups of the worker |
 | `switch_yield_spin` (port 139; blur-nx's #26; 0 = off) | The first `switch_yield_spin_first` yields of a quick run spin this many `yield` instructions instead of a kernel sleep. | Timing only; not measured on a console yet. | Fewer kernel calls on yield-heavy threads |
+| `banjo_renut_ring_spin_us` (port 249; banjo-nx's experiment #58; 0 = off) | With the ring empty, Renut's render thread looks again for up to this many microseconds (a `yield` between looks) before it sleeps. | Spends the render thread's core while it looks; not measured on a console (banjo-nx left it off). | A push in that time skips the kernel's sleep and wake (tens of microseconds each way) |
 | `banjo_display_sync` | A thread follows the display's vsync; the frame limiter releases frames on it. | In Ryujinx every run with it stalled or hung (banjo-nx runs 65, 67, 68); for a console trial. | A latency change; not measured on the console |
 | `banjo_renut_core_layout` | Pins the drawing thread to core 0 and the other game threads to cores 1-2 at the first Swap. | Hung the first Swap in Ryujinx in 4 of 12 runs (re-masking running threads). Port 103 (dishonored-nx's, sa2-nx's) applies the layout from each thread at its own next wait instead, the cause of those hangs: 3 of 3 Ryujinx runs passed the first Swap since; off until a console trial. | Faster in sa2-nx: render thread 12.5 -> 11.5 ms, game thread 17.6 -> 17.3 ms |
 | `banjo_renut_deferred_chain` | Begin*Vertices draws join the snapshot delta chain instead of a whole device copy. | The chain is one for every device; a game drawing on two devices from two threads gets a delta on the wrong device (emulator hangs in 4 of 8 runs). | Less copying; not measured since |
 | `banjo_deko3d_eager_kicks`, `banjo_deko3d_latency_trim` | Input-latency A/Bs: the frame sent to the GPU in more, earlier parts; the render thread waits for the GPU to trim its queue. | Latency trials, per game. | Lower input latency is the aim; frame time may rise |
 | `banjo_deko3d_skin_once`, `banjo_deko3d_light_branch`, `banjo_deko3d_gpr32` | GPU A/Bs of Banjo's fur and lit shaders: skinning once a frame, per-light branches, a 32-register cap. | The same pixels; whether faster is the console's to say (their configs/*_on.toml). Light branch and gpr32 act only on the pixel shaders Banjo's lists name (tools/lightbranch_shaders.txt, tools/gpr32_shaders.txt): in another game they change no shader, so they are no A/B targets there (vivapinata-nx, 2026-11-12: its in-run A/B halves of them ran at 2 fps, every pipeline looked up again as the variant key changed). | Not measured on the console |
 | `banjo_gpu_zcull_greater` | Asks the driver for ZCULL in the GREATER direction (reversed depth). | A console trial; the picture should be the same. It acts only on the Mesa/NVK path (setenv NVK_ZCULL for banjo-nx's patched NVK); on deko3d it does nothing, and nothing is needed there: dkCmdBufClearDepthStencil writes SET_ZCULL_DIR_FORMAT itself (method 0x36F), GREATER when the depth clear value is under 0.5 and LESS otherwise, so a reversed-depth game that clears depth to 0 already culls in its direction (vivapinata-nx, from libdeko3d.a's disassembly, 2026-11-12). | Not measured |
+| `sasrt_dynamic_docked_start_top` (port 272) | A game started docked begins dynamic resolution at the docked range's top, not 720, so the climb does not leave the GPU region's free space in pieces. | On in sasrt-nx 1.0.1, where it does nothing (its docked range ends at 720); its one docked test (start at 1080) dropped to 720/756 and flip-flopped. For a game whose docked range tops out above 720. | A memory layout change, not a speed-up |
 
 ## 5. tw2de_nx's fixes and accuracy options, off at the user's word
 
@@ -180,6 +237,10 @@ so the base's default stays; a port that sees the same turns the key off in its 
 | `blur_small_alloc_mb` (32) | deadpool-nx: 0 (Unreal Engine 3's own allocator) | None given |
 | `spin_hint_yield` (codegen, on) | deadpool-nx: off "for UE3 spinlock efficiency" | None given |
 | `banjo_renut_keep_unused_targets` (on) | deadpool-nx (ea2dffc5): off | None given |
+| `banjo_renut_const_nan_flush`, `banjo_renut_vertex_finite` (on) | banjo-nx (17984e41, 2026-11-20; the user's): off for N&B, "off what N&B does not need and 1.0.2 did not have" | renut-nx 1.0.2 drew N&B right without either |
+| `banjo_renut_stream_redeem` (on) | banjo-nx (2026-11-20): off for N&B | 0-1 streams made cacheable again in 12 min of the game (render-thread-turn-offs.md's rule) |
+| `dishonored_renut_vertex_readable_check` (on) | banjo-nx (2b6ff1dc, 2026-11-20): off for N&B (the user's) | None given |
+| `sasrt_gpu_vs_input_mask` (on) | banjo-nx (2026-11-21, port 251's handoff): off for N&B | Two in-run A/Bs of 122 in Showdown Town (console c28, c34): on, render thread +0.6 % and +0.8 % a frame, fps -1.1 % and -0.8 %, GPU +0.3 % |
 
 deadpool-nx also turned on `blur_renut_edram_inherit` (off here, port 86), `audio_xma_output_done_when_drained` and
 `audio_xma_kick_wake_idle_only` (off here) for Deadpool.

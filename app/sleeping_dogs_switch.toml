@@ -1,0 +1,82 @@
+# Sleeping Dogs for Nintendo Switch: player configuration (Sleeping_Dogs-nx.toml).
+# Every key is documented below. Delete this file to regenerate defaults on next launch.
+
+# Fault-isolation profile: "default" (normal optimised run) or "safe" (disables aggressive CPU/GPU optimisations, caches & overlays, forces flushed info logging).
+profile = "default"
+
+# Samples per pixel for hardware MSAA: 1 (off, pixel-identical base + SMAA, recommended for 40+ FPS), 2, or 4.
+msaa_level = 1
+
+# Frame rate cap: "Off" (uncapped, recommended for 40+ FPS without vblank quantization), "30", "40", "45", or "60".
+frame_cap = "Off"
+
+# Vertical sync: false avoids 60 Hz 2-vblank (33.3 ms) quantization on Switch triple-buffered nvflinger.
+renut_vsync = false
+
+# Console/player UI language: 1 = English.
+user_language = 1
+
+# Full game & DLC license mask (0xFFFFFFFF = all unlocked).
+license_mask = 4294967295
+
+# Enable DLC packages placed in dlc/.
+dlc_enabled = true
+
+# On-screen FPS counter & 2-window Profiler HUD (toggleable live in + / - menu).
+banjo_show_fps = false
+banjo_show_profiler = false
+
+# Log verbosity ("warn" recommended for play to avoid SD I/O stutters; "info" for diagnostics).
+log_level = "warn"
+log_file_writer = false
+
+# Profiling & GPU diagnostic counters (keep false/0.0 when playing for maximum FPS).
+renut_gpu_profile = 0.0
+banjo_cpu_profiler = false
+switch_profile_stacks = false
+switch_perf_count_calls = false
+banjo_renut_diag_gpu_shaders = false
+sasrt_gpu_diag_profile_vs = false
+sasrt_deko3d_diag_barriers = false
+banjo_deko3d_log_misses = false
+
+# Face buttons by position (Xbox layout: bottom = A). false = by Switch letter.
+input_xbox_layout = true
+input_joycon_sideways = false
+input_joycon_sideways_stick = false
+
+[input_p1]
+a = ""
+b = ""
+x = ""
+y = ""
+lb = ""
+rb = ""
+lt = ""
+rt = ""
+start = ""
+back = ""
+ls = ""
+rs = ""
+up = ""
+down = ""
+left = ""
+right = ""
+
+[input_p2]
+a = ""
+b = ""
+x = ""
+y = ""
+lb = ""
+rb = ""
+lt = ""
+rt = ""
+start = ""
+back = ""
+ls = ""
+rs = ""
+up = ""
+down = ""
+left = ""
+right = ""

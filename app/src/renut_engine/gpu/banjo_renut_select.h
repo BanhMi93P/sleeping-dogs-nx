@@ -76,6 +76,19 @@ inline bool Active() {
     __imp__##subroutine(ctx, base);                                                    \
   }                                                                                    \
   static void banjo_renut_raw_##subroutine([[maybe_unused]] PPCContext& __restrict ctx, uint8_t* base)
+
+#define SD_RENUT_HOOK(subroutine, function) BANJO_RENUT_HOOK(subroutine, function)
+#define SD_RENUT_HOOK_RAW(subroutine)                                                  \
+  REX_EXTERN(__imp__##subroutine);                                                     \
+  static void sd_renut_raw_##subroutine(PPCContext& ctx, uint8_t* base);               \
+  extern "C" REX_FUNC(subroutine) {                                                    \
+    if (::banjo::renut_gpu::Active()) {                                                \
+      sd_renut_raw_##subroutine(ctx, base);                                            \
+      return;                                                                          \
+    }                                                                                  \
+    __imp__##subroutine(ctx, base);                                                    \
+  }                                                                                    \
+  static void sd_renut_raw_##subroutine([[maybe_unused]] PPCContext& __restrict ctx, uint8_t* base)
 #endif  // KATAMARI_RENUT_HOOKS
 
 #define BANJO_RENUT_HOOK_RAW_SHARED(subroutine) \

@@ -1,16 +1,32 @@
 #!/usr/bin/env python3
-"""katamari-nx (2026-10-30): a test toml: a package toml plus test keys (the scripted pad, captures, logs), each set
-above the [input_p*] sections (tools/make_katamari_tomls.py's rule).
+"""Write a test toml from a package toml plus `--set key=value` overrides.
 
-  python tools/make_test_toml.py --base dist/switch/katamari-nx/configs/renut_verify.toml --out out/emu_test.toml
-         --set input_script="..." --set nfsmw_captura_cada_s=15 ...
+  python tools/make_test_toml.py --base app/sleeping_dogs_switch_defaults.toml --out out/emu_test.toml \
+         --set banjo_renderer='"renut"'
 """
 import argparse
 import os
-import sys
+import re
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from make_katamari_tomls import apply  # noqa: E402
+
+def apply_overrides(text, kv_pairs):
+    lines = text.splitlines()
+    for k, v in kv_pairs.items():
+        pat = re.compile(rf'^\s*{re.escape(k)}\s*=')
+        replaced = False
+        for i, l in enumerate(lines):
+            if pat.match(l):
+                lines[i] = f'{k} = {v}'
+                replaced = True
+                break
+        if not replaced:
+            insert_at = len(lines)
+            for i, l in enumerate(lines):
+                if l.strip().startswith('['):
+                    insert_at = i
+                    break
+            lines.insert(insert_at, f'{k} = {v}')
+    return '\n'.join(lines) + '\n'
 
 
 def main():
@@ -24,7 +40,7 @@ def main():
     for kv in a.set:
         k, v = kv.split('=', 1)
         keys[k.strip()] = v.strip()
-    text = apply(text, keys)
+    text = apply_overrides(text, keys)
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     open(a.out, 'w', encoding='utf-8', newline='\n').write(text)
     print(f'{a.out}: {len(keys)} keys set')

@@ -36,29 +36,29 @@ constexpr double kMaxAspect = 32.0 / 9.0;
 
 // Camera projection aspect modes (sub_82208C50): the active camera's mode at
 // +0x6C, where 3 means the console's (0 = 4:3, 1 = 16:9, 2 = 2.35:1).
-constexpr u32 kActiveCameraVa = 0x82E1B5F0;
+constexpr u32 kActiveCameraVa = 0;
 constexpr u32 kCameraAspectModeOffset = 0x6C;
-constexpr u32 kConsoleAspectModeVa = 0x82E1B6B8;
+constexpr u32 kConsoleAspectModeVa = 0;
 constexpr u32 kAspectModeConsole = 3;
 constexpr u32 kAspectMode4x3 = 0;
 
 // sub_822E8660's buffers: pools of 1280x736 32bpp texels (0x398000 bytes)
 // and a 0x730000-byte one, created once (kPoolsCreatedVa) and freed by
 // sub_823BB220. Their sizes are kept for placing textures at a pool's end.
-constexpr u32 kPoolsCreatedVa = 0x82DF0748;
+constexpr u32 kPoolsCreatedVa = 0;
 constexpr u32 kScreenPoolBytes = 0x398000;
 constexpr u32 kImagePoolBytes = 0x730000;
-constexpr u32 kScratchPoolSizeVa = 0x82DF0710;
-constexpr u32 kScratchPoolVa = 0x82DF0714;
-constexpr u32 kCopyPoolSizeVa = 0x82DF0718;
-constexpr u32 kDepthPoolSizeVa = 0x82DF0730;
+constexpr u32 kScratchPoolSizeVa = 0;
+constexpr u32 kScratchPoolVa = 0;
+constexpr u32 kCopyPoolSizeVa = 0;
+constexpr u32 kDepthPoolSizeVa = 0;
 // Scratch textures over the scratch pool sized for 1280 (sub_822E8AE8 /
 // sub_821FFF38 pick them by the camera viewport): the whole screen at its
 // start, the split-screen halves at its end.
-constexpr u32 kScreenScratchVa = 0x82DF04CC;      // 1280x720
-constexpr u32 kHalfWidthScratchVa = 0x82DF0500;   // 640x720
-constexpr u32 kTopScratchVa = 0x82DF0534;         // 1280x352
-constexpr u32 kBottomScratchVa = 0x82DF0568;      // 1280x368
+constexpr u32 kScreenScratchVa = 0;      // 1280x720
+constexpr u32 kHalfWidthScratchVa = 0;   // 640x720
+constexpr u32 kTopScratchVa = 0;         // 1280x352
+constexpr u32 kBottomScratchVa = 0;      // 1280x368
 
 std::atomic<uint32_t> g_screen_width{0};
 
@@ -244,108 +244,4 @@ using namespace renut::gpu;
 
 // katamari-nx (2026-10-30): the hooks below are N&B's game functions (its screen size, pools, cameras, XUI): their
 // addresses are other code in Beautiful Katamari. Not built (KATAMARI_BANJO_ADDRESS_HOOKS 0).
-#if KATAMARI_BANJO_ADDRESS_HOOKS
-// void sub_823BB7C0(int query, int *mode, DWORD *width, DWORD *height,
-//                   BOOL *hidef): the screen size for the video mode, 1280x720
-// for every HD mode. Widened here.
-REX_EXTERN(__imp__sub_823BB7C0);
-BANJO_RENUT_HOOK_RAW(sub_823BB7C0) {
-  const u32 width_va = ctx.r5.u32;
-  const u32 height_va = ctx.r6.u32;
-  __imp__sub_823BB7C0(ctx, base);
-  if (width_va && height_va && LoadU32(width_va) == kNativeWidth &&
-      LoadU32(height_va) == kNativeHeight)
-    StoreU32(width_va, GuestScreenWidth());
-}
-
-// void sub_822E8660(): the screen pools and the textures over them, once.
-REX_EXTERN(__imp__sub_822E8660);
-BANJO_RENUT_HOOK_RAW(sub_822E8660) {
-  const bool creates = LoadU32(kPoolsCreatedVa) == 0;
-  t_sizing_pools = creates && Widened();
-  __imp__sub_822E8660(ctx, base);
-  if (t_sizing_pools)
-    WidenScratchTextures();
-  t_sizing_pools = false;
-}
-
-// LPVOID sub_82333708(SIZE_T size, int alignment, DWORD protect): the game's
-// XPhysicalAlloc.
-REX_EXTERN(__imp__sub_82333708);
-BANJO_RENUT_HOOK_RAW(sub_82333708) {
-  if (t_sizing_pools)
-    ctx.r3.u64 = PoolAllocationBytes(ctx.r3.u32);
-  __imp__sub_82333708(ctx, base);
-}
-
-// float sub_82208C50(): the active camera's projection aspect.
-REX_EXTERN(__imp__sub_82208C50);
-BANJO_RENUT_HOOK_RAW(sub_82208C50) {
-  __imp__sub_82208C50(ctx, base);
-  WidenAspect(ctx, CameraAspectMode());
-}
-
-// float sub_822050D0(): the projection aspect for the console's mode.
-REX_EXTERN(__imp__sub_822050D0);
-BANJO_RENUT_HOOK_RAW(sub_822050D0) {
-  __imp__sub_822050D0(ctx, base);
-  WidenAspect(ctx, LoadU32(kConsoleAspectModeVa));
-}
-
-// HRESULT XuiRenderSetViewTransform(HXUIDC, const D3DXMATRIX *) [0x821D55E8]
-REX_EXTERN(__imp__sub_821D55E8);
-BANJO_RENUT_HOOK_RAW(sub_821D55E8) {
-  CenterXuiView(ctx.r4.u32);
-  __imp__sub_821D55E8(ctx, base);
-}
-
-// int sub_823B7338(app): starts XUI; its root (app + 8) is sized to the back
-// buffer with XuiElementSetBounds.
-REX_EXTERN(__imp__sub_823B7338);
-BANJO_RENUT_HOOK_RAW(sub_823B7338) {
-  t_sizing_xui_root = true;
-  __imp__sub_823B7338(ctx, base);
-  t_sizing_xui_root = false;
-}
-
-// HRESULT XuiElementSetBounds(HXUIOBJ, float width, float height) [0x82A27180]:
-// XUI's root keeps the game's 1280 wide.
-REX_EXTERN(__imp__sub_82A27180);
-BANJO_RENUT_HOOK_RAW(sub_82A27180) {
-  if (Widened()) {
-    const u32 object = ctx.r3.u32;
-    if (t_sizing_xui_root)
-      g_xui_root = object;
-    if (object && object == g_xui_root.load() &&
-        std::fabs(float(ctx.f1.f64) - float(GuestScreenWidth())) < 1.0f)
-      ctx.f1.f64 = double(kNativeWidth);
-  }
-  __imp__sub_82A27180(ctx, base);
-}
-
-// A marker's screen position (screen pixels, from the screen's left) goes to
-// its element in XUI's centred 1280-wide space.
-REX_EXTERN(__imp__sub_825CA958);
-BANJO_RENUT_HOOK_RAW(sub_825CA958) {
-  t_placing_marker = true;
-  __imp__sub_825CA958(ctx, base);
-  t_placing_marker = false;
-}
-
-REX_EXTERN(__imp__sub_825AB958);
-BANJO_RENUT_HOOK_RAW(sub_825AB958) {
-  t_placing_marker = true;
-  __imp__sub_825AB958(ctx, base);
-  t_placing_marker = false;
-}
-
-// HRESULT XuiElementSetPosition(HXUIOBJ, const D3DXVECTOR3 *) [0x82235C88]
-REX_EXTERN(__imp__sub_82235C88);
-BANJO_RENUT_HOOK_RAW(sub_82235C88) {
-  if (t_placing_marker && Widened()) {
-    if (auto *position = GuestPtr<be_f32>(ctx.r4.u32))
-      position[0] = position[0].get() - XuiOffset();
-  }
-  __imp__sub_82235C88(ctx, base);
-}
-#endif  // KATAMARI_BANJO_ADDRESS_HOOKS
+// KATAMARI_BANJO_ADDRESS_HOOKS removed until Sleeping Dogs camera/pool addresses are mapped.

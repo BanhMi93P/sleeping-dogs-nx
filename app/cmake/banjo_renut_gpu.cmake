@@ -124,6 +124,12 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     set_property(SOURCE
         "${CMAKE_SOURCE_DIR}/src/renut_engine/gpu/render/draw.cpp"
         "${CMAKE_SOURCE_DIR}/src/renut_engine/gpu/guest/command_buffers.cpp"
+        # banjo-nx (2026-11-20, sasrt-nx's render-thread round 2 #10): the switches' accessors the draw path calls
+        # (ultimate.cpp: 51 statics, each a key's value; banjo_renut_tuning.cpp: the same, its A/B list under
+        # std::call_once; render_thread.cpp: one constant-initialised atomic).
+        "${CMAKE_SOURCE_DIR}/src/renut_engine/gpu/ultimate.cpp"
+        "${CMAKE_SOURCE_DIR}/src/renut_engine/gpu/banjo_renut_tuning.cpp"
+        "${CMAKE_SOURCE_DIR}/src/renut_engine/gpu/backend/render_thread.cpp"
         TARGET_DIRECTORY banjo_renut_gpu APPEND PROPERTY COMPILE_OPTIONS "-fno-threadsafe-statics")
 endif()
 # banjo-nx (2026-10-28): BANJO_SWITCH_RENDERER_LINES also gives Renut's hot render-thread files line tables (-g1), so a
@@ -144,9 +150,8 @@ if(REXGLUE_PLATFORM_SWITCH AND NOT REXGLUE_SWITCH_NVK)
 endif()
 target_link_libraries(renut PRIVATE banjo_renut_gpu)
 target_compile_definitions(renut PRIVATE BANJO_RENUT_RENDERER=1)
-# katamari-nx (2026-10-30): Renut's hooks at Beautiful Katamari's functions (tools/renut_hook_remap_katamari.py,
-# docs/katamari-notes.md) are registered in this build; OFF compiles them unregistered (banjo_renut_select.h).
-option(KATAMARI_RENUT_HOOKS "Register Renut's hooks at Beautiful Katamari's functions" ON)
+# Register Renut's D3D hooks mapped to Sleeping Dogs' XDK 2.0.21076.16384 addresses.
+option(KATAMARI_RENUT_HOOKS "Register Renut's hooks at Sleeping Dogs' functions" ON)
 if(KATAMARI_RENUT_HOOKS)
     target_compile_definitions(banjo_renut_gpu PRIVATE KATAMARI_RENUT_HOOKS=1)
     target_compile_definitions(renut PRIVATE KATAMARI_RENUT_HOOKS=1)

@@ -156,6 +156,11 @@ void NoteInPlaceShader(u32 shader_va, RecordKind kind, const ShaderCacheEntry *e
 // Fills a declaration's host input layout and layout hash from its elements.
 void BuildDeclarationLayout(VertexDeclarationRecord &declaration);
 
+// Guest-allocated vertex declarations (CreateVertexDeclaration / internal declarations).
+// Requires State().mutex.
+const VertexDeclarationRecord *FindGuestDeclarationLocked(u32 declaration_va);
+void ReleaseGuestDeclarationLocked(u32 declaration_va);
+
 // The vertex shader's fetch declaration (see ShaderRecord::fetch_declaration).
 // Requires State().mutex.
 const VertexDeclarationRecord *ShaderFetchDeclarationLocked(ShaderRecord &vs);

@@ -127,6 +127,11 @@ its form, so with the defaults these steps make and use `pgo-inplace/`; with `IN
    profile. So train again after a change to the draw path's own functions: port 179 added calls inside
    FastDrawLocked and DrawStateLocked, and Blur's NRO with the profile trained before it drew at 14.75 us a draw
    (render thread) until it was trained again (11.56 us; blur-nx, 2026-11-18).
+   Ports 236-238 change the draw path's functions too: banjo-nx's N&B with the profile trained before them ran 13 %
+   slower (17.7 fps against 20.8) and at 23.1 once trained again. Train in the scenes that matter: N&B's profile
+   trained on the title and the intro left the city's paths cold (banjo-nx, 2026-11-20).
+   Ports 242-248 change them again (banjo-nx's lean batch, 2026-11-21): train again after taking them, before
+   judging them.
 
 Two more PGO options were tried and are not used (blur-nx, 2026-11-12, its CPU batch 3; port 111):
 
@@ -163,6 +168,20 @@ with `-DBANJO_RENUT_RELEASE_SHADERS=ON` and carries no game shader) and the DKSH
 base's translator and passes, and packs the archives `game.json` names as `.lz4b` (port 61). Its `wasm/renut_hlsl` and
 `wasm/uam` are built from this tree: rebuild them after a change to the translator, its front end or uam, and run its
 `tools/sync_from_base.py` after a change to the Python passes. Its README has the steps; Katamari is its example.
+
+The SDK reads the smaller game files the ports' installers make (port 259): `NAME.lz4b`, version 1 (LZ4) or 2 (ZXC
+blocks; `tools/zxcb_pack.cpp` makes one on the PC, `tools/test_lz4_blocks.cpp` checks either), and the re-encodes that
+answer for NAME: `NAME.hevc` (a Sofdec movie's pictures as H.265, `sdk/include/rex/filesystem/sfd_hevc.h`), `NAME.opcm`
+(raw PCM as Opus, `opus_pcm.h`), `NAME.xmo` / `NAME.xmop` (an XMA file or package whose frames are Opus, `xmo.h`). The
+formats are in those headers. The movies need the game's own player hooks and `tools/switch/nxvideo`, built as the static
+library `renut_nxvideo` when devkitPro's FFmpeg has nvtegra; the Opus sounds need libopus (devkitPro's `switch-libopus`
+on the Switch, the system's on a PC).
+
+[media-compression.md](media-compression.md) (sasrt-nx's, 2026-11-23) is the guide to making these files, from twelve
+ports: the method, LZ4 or ZXC for each kind of file, H.265 container by container (CRI SFD and USM, ASF with WMV3 or
+VC-1, Bink 1), Opus from each audio format met (raw PCM, RIFF XMA1 / XMA2, Wwise, XACT, Blur's `.baf`, CRI ADX), every
+port's results, the traps, and what the base still lacks (its section 9). Since port 264 the VFS index keeps a
+stand-in's SD size, so a game folder with these files is scanned only at the first start after an install.
 
 The older page, [katamari-nx-installer](https://github.com/ChanseyIsTheBest/katamari-nx-installer) makes the same `deko3d_glsl.bin` in the
 browser. For a new release:
@@ -201,6 +220,12 @@ then its `test/release_node.mjs` (its README). `wasm/renut_hlsl` must be rebuilt
   first races compile them (sasrt-nx: 95 compiles, +8 ms of process CPU in that race, gone after two races).
   Over the network, `tools/switch_remote.py` (sys-botbase and sys-ftpd-light; only the port's own folder on the SD
   card, nothing deleted): [porting-a-360-game-prompt.md](porting-a-360-game-prompt.md), appendix A.
+- **The renderer's censuses and inlined profiles on the console:** the Switch build compiles out
+  `blur_renut_diag_stage_census` and `blur_renut_diag_batch_census` (`BANJO_SWITCH_DIAG_CENSUS` OFF, port 236): a
+  census run builds a folder of its own with `CMAKE_EXTRA=-DBANJO_SWITCH_DIAG_CENSUS=ON`. To name a console
+  profile's samples by source function, inlined ones included, build with `-DBANJO_SWITCH_RENUT_DEBUG_INFO=ON` (port
+  239; the same code, so its ELF also names a normal NRO's samples) and run `python tools/profile_inline.py PROFILE
+  ELF RENUT_LOG [PROFILE ELF RENUT_LOG]` (two builds side by side, per draw).
 - **Picture bugs:** a RenderDoc capture first, of the PC build or of Ryujinx (`tools/run_ryujinx_rdc.ps1`, then the
   `tools/rdc_*.py` scripts through `tools/rdc_run.ps1`; `RENDERDOC_DIR` names the RenderDoc folder): the porting
   guide's appendix B.

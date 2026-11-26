@@ -771,7 +771,10 @@ void renutMnk_PadConnectMask() {
   if (!base) {
     return;
   }
-  constexpr uint32_t kConnectedMask = 0x82E0B14C;
+  constexpr uint32_t kConnectedMask = 0;
+  if constexpr (kConnectedMask == 0) {
+    return;
+  }
   if (RdBE32(base, kConnectedMask) != 0) {
     return;  // a real pad is present -- don't add a second one
   }

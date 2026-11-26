@@ -47,7 +47,7 @@ using namespace renut::gpu;
 namespace {
 
 // dword_82E19AC8: N&B's D3DDevice.
-constexpr u32 kDevicePointer = 0x82E19AC8;
+constexpr u32 kDevicePointer = 0;
 
 u32 LoadU32(u32 va) {
   const auto *p = GuestPtr<const be_u32>(va);
@@ -123,4 +123,4 @@ u32 PhotoCapture_hook(u32 photo) {
 } // namespace
 
 // katamari-nx (2026-10-30): N&B's photo function; another function in Beautiful Katamari. Compiled, not registered.
-BANJO_RENUT_UNHOOKED_HOOK(sub_825160B0, PhotoCapture_hook);  // sub_825160B0
+// Pending Sleeping Dogs mapping: PhotoCapture_hook

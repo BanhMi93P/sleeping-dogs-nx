@@ -96,7 +96,7 @@ using namespace renut::gpu;
 // Kernel exports the device code uses.
 // katamari-nx: Beautiful Katamari's GetCurrentThreadId is sub_824C1C10 (`lwz r11,256(r13); lwz r3,332(r11); blr`,
 // N&B's rex_GetCurrentThreadId 0x8220F1E0 byte for byte).
-REX_IMPORT(__imp__sub_824C1C10, GuestGetCurrentThreadId, u32());
+REX_IMPORT(__imp__sub_82255540, GuestGetCurrentThreadId, u32());  // Sleeping Dogs TU1 GetCurrentThreadId
 REX_IMPORT(__imp__RtlInitializeCriticalSection, RtlInitializeCriticalSection, void(u32));
 REX_IMPORT(__imp__KeQueryPerformanceFrequency, KeQueryPerformanceFrequency, u32());
 REX_IMPORT(__imp__KeGetCurrentProcessType, KeGetCurrentProcessType, u32());
@@ -116,38 +116,38 @@ constexpr u32 kRingSinkGuaranteeMargin = 256u << 10;
 // circle: nothing reads it either.
 constexpr u32 kRingDataSize = 1u << 20;
 
-// CDevice-private state Direct3D_CreateDevice (0x82634990) sets up, as byte
+// CDevice-private state Direct3D_CreateDevice (Sleeping Dogs XDK 21076, 0x82BD4580) sets up, as byte
 // offsets into the device allocation.
 // Byte whose 0x80 bit marks a device without GPU hardware (its device-type-2
 // path sets it); D3D's code skips hardware work for it.
-constexpr u32 kDeviceOffsetFlags = 10940;
+constexpr u32 kDeviceOffsetFlags = 11068;
 constexpr u8 kDeviceFlagNoHardware = 0x80;
-// Byte whose 0x2 bit makes CDevice::SetFence (0x82246420) write each fence's
+// Byte whose 0x2 bit makes CDevice::SetFence write each fence's
 // completion value itself instead of waiting for the GPU to. The title device
 // runs without it once created: its fences complete on the render thread.
-constexpr u32 kDeviceOffsetFlags2 = 10941;
+constexpr u32 kDeviceOffsetFlags2 = 11069;
 constexpr u8 kDeviceFlagImmediateFences = 0x02;
 // Pointer to the completed-fence word IsFencePending / BlockOnFence read.
-constexpr u32 kDeviceOffsetFenceCompletion = 10896;
+constexpr u32 kDeviceOffsetFenceCompletion = 11024;
 // Nonzero while a KickOff is in progress (BlockOnFence does not kick then).
-constexpr u32 kDeviceOffsetInKickOff = 13216;  // katamari-nx: 13232->13216
+constexpr u32 kDeviceOffsetInKickOff = 13600;
 // Side buffer (0x12C0 bytes) every device gets.
-constexpr u32 kDeviceOffsetSideBuffer = 16704;  // katamari-nx: 16728->16704
+constexpr u32 kDeviceOffsetSideBuffer = 17136;
 constexpr u32 kSideBufferSize = 0x12C0;
 // Set to -1 by the device-type-2 path.
-constexpr u32 kDeviceOffsetsMinusOne[] = {21532, 21536, 14912};  // katamari-nx: 21560->21532, 21564->21536, 14936->14912
+constexpr u32 kDeviceOffsetsMinusOne[] = {21968, 21972, 15340};
 constexpr u32 kDeviceTypeNoHardware = 2;
-// Copied from the global qword at 0x82DA3478 into every device.
-constexpr u32 kDeviceOffsetGlobalQword = 10880;
-constexpr u32 kGlobalQwordVa = 0x82AD93F8;  // katamari-nx: 0x82DA3478->0x82AD93F8
+// Copied from the global qword at kGlobalQwordVa into every device.
+constexpr u32 kDeviceOffsetGlobalQword = 11008;
+constexpr u32 kGlobalQwordVa = 0x82FCC160;
 // Hardware-path fields: two critical sections, QueryPerformanceFrequency and
 // its reciprocal as floats, and 41 words set to -1.
-constexpr u32 kDeviceOffsetCriticalSection0 = 14920;  // katamari-nx: 14944->14920
-constexpr u32 kDeviceOffsetCriticalSection1 = 14948;  // katamari-nx: 14972->14948
-constexpr u32 kDeviceOffsetPerfFrequency = 21560;  // katamari-nx: 21588->21560
-constexpr u32 kDeviceOffsetTitleMinusOne = 21672;  // katamari-nx: 23380->21672
-// Import slot holding the address of the kernel's VdGlobalDevice variable.
-constexpr u32 kVdGlobalDeviceImportSlot = 0x82000750;  // katamari-nx: 0x820007F8->0x82000750
+constexpr u32 kDeviceOffsetCriticalSection0 = 15348;
+constexpr u32 kDeviceOffsetCriticalSection1 = 15376;
+constexpr u32 kDeviceOffsetPerfFrequency = 21996;
+constexpr u32 kDeviceOffsetTitleMinusOne = 23792;
+// Import slot holding the address of the kernel's VdGlobalDevice variable (title process).
+constexpr u32 kVdGlobalDeviceImportSlot = 0x820009E0;
 
 constexpr u32 kE_OUTOFMEMORY = 0x8007000Eu;
 
@@ -955,8 +955,8 @@ void D3DDevice_Swap_hook(u32 device_va, u32 front_buffer, u32 parameters) {
     // buffer for the next frame first, and the frame's last draws (the composite, the HUD) took the new bytes.
     banjo::renut_gpu::checks::QueueKickFlush();
     KickFence(device);
-    // banjo-nx (2026-10-20, banjo_renut_game_gamma): the device's gamma ramp (StoreGamma's +0x3A9C) for the present.
-    Video::NoteGameGamma(device + 0x3A84, g_gamma_piecewise);  // katamari-nx: 0x3A9C->0x3A84; halo3-nx: the form
+    // banjo-nx (2026-10-20, banjo_renut_game_gamma): the device's gamma ramp (+0x3C30 in XDK 21076) for the present.
+    Video::NoteGameGamma(device + 0x3C30, g_gamma_piecewise);
   }
 
   // Port 161 (from fnxf_xiii, its note of 2026-11-05; banjo_renut_bookkeeping_after_present): the frame's bookkeeping
@@ -966,12 +966,12 @@ void D3DDevice_Swap_hook(u32 device_va, u32 front_buffer, u32 parameters) {
   // still comes before the next frame's commands (one render thread).
   static const bool after = REXCVAR_GET(banjo_renut_bookkeeping_after_present);
   // Port 169 (banjo_renut_scaler_crop): the scaler's source rect, given (D3DVIDEO_SCALER_PARAMETERS: a D3DRECT first) or
-  // the device's own (SetScalerParameters' copy at +0x3584).
+  // the device's own (SetScalerParameters' copy at +0x36DC).
   static const bool crop = REXCVAR_GET(banjo_renut_scaler_crop);
   std::array<i32, 4> scaler{};
   if (crop) {
     const be_u32 *p = parameters ? GuestPtr<const be_u32>(parameters)
-                                 : (device_va ? GuestPtr<const be_u32>(device_va + 0x3584) : nullptr);
+                                 : (device_va ? GuestPtr<const be_u32>(device_va + 0x36DC) : nullptr);
     if (p)
       for (int i = 0; i < 4; ++i)
         scaler[i] = i32(u32(p[i]));
@@ -1050,9 +1050,8 @@ void D3DDevice_InsertCallback_hook(u32 device, u32 /*type*/, u32 callback, u32 c
 
 constexpr u32 kDeviceOffsetReferenceCount = 0x3C;
 constexpr u32 kDeviceOffsetOwnerThread = 0x2A88;
-constexpr u32 kDeviceCapsVa = 0x820FC1F8;  // N&B's constant D3DCAPS9 (katamari-nx: 0x82161B30->0x820FC1F8)
+constexpr u32 kDeviceCapsVa = 0x820FA238;  // Sleeping Dogs TU1 D3DCAPS9 (D3DDevice_GetDeviceCaps 0x82BE2550)
 constexpr u32 kDeviceCapsSize = 0x130;
-// katamari-nx: XDK 2.0.5632 has no D3D_IsFusion and no such word (N&B's 0x82DC67D4); 0 = not a Fusion GPU.
 constexpr u32 kFusionVa = 0;      // non-zero on a Fusion GPU
 
 // ULONG D3DDevice_AddRef(D3DDevice*) [0x82634AD0]
@@ -1199,24 +1198,24 @@ std::array<u16, 1024> GammaTable(bool inverse) {
   return table;
 }
 
-// The device's gamma (+0x3A9C, red, green, blue: 256 words each) for the
+// The device's gamma (+0x3C30 in XDK 21076, red, green, blue: 256 words each) for the
 // display to pick up; the renderer presents without it.
-constexpr u32 kDeviceOffsetGammaRamp = 0x3A84;  // katamari-nx: 0x3A9C->0x3A84
+constexpr u32 kDeviceOffsetGammaRamp = 0x3C30;
 
 void StoreGamma(native::Device d, const be_u16 (&corrected)[768]) {
   if (std::memcmp(corrected, d.bytes + kDeviceOffsetGammaRamp, sizeof(corrected)) == 0)
     return;
   if (KeGetCurrentProcessType() != 2) {
     // The display's pending copy takes the previous ramp first.
-    const u32 pending = d.W(0x56E4);  // katamari-nx: 0x5D90->0x56E4
-    if (pending && !(d.W(0x56E8) & 0x80000000u)) {  // katamari-nx: 0x5D94->0x56E8
+    const u32 pending = d.W(0x5F2C);
+    if (pending && !(d.W(0x5F30) & 0x80000000u)) {
       if (auto *dest = GuestPtr<u8>(pending))
         std::memcpy(dest, d.bytes + kDeviceOffsetGammaRamp, sizeof(corrected));
     }
-    d.SetW(0x56E8, d.W(0x56E8) | 0x80000000u);  // katamari-nx: 0x5D94->0x56E8, 0x5D94->0x56E8
+    d.SetW(0x5F30, d.W(0x5F30) | 0x80000000u);
   }
   std::memcpy(d.bytes + kDeviceOffsetGammaRamp, corrected, sizeof(corrected));
-  d.SetW(0x412C, d.W(0x412C) | 2);  // katamari-nx: 0x4144->0x412C, 0x4144->0x412C
+  d.SetW(0x42DC, d.W(0x42DC) | 2);
 }
 
 // D3DDevice_SetGammaRamp's work: the ramp (D3DGAMMARAMP, 3 x 256 words)
@@ -1344,10 +1343,10 @@ void SetFence(u32 device_va) {
   if (bytes[kDeviceOffsetFlags2] & kDeviceFlagImmediateFences) {
     Device d = DeviceAt(device_va);
     const u32 fence = d.W(off::FenceTag);
-    if (!d.W(0x5404)) {  // katamari-nx: 0x541C->0x5404
+    if (!d.W(0x55B4)) {
       if (auto *completion = GuestPtr<be_u32>(d.W(off::FenceCompletion))) {
         completion[0] = fence;
-        completion[1] = (d.W(0x3A30) & 3) | d.W(off::Ring);  // katamari-nx: 0x3A48->0x3A30
+        completion[1] = (d.W(0x3BDC) & 3) | d.W(off::Ring);
       }
     }
     d.SetW(off::FenceTag, fence + 2);
@@ -1359,35 +1358,138 @@ void SetFence(u32 device_va) {
 
 } // namespace renut::gpu::native
 
-BANJO_RENUT_HOOK(sub_824E0590, D3DDevice_InsertCallback_hook);  // D3DDevice_InsertCallback  // katamari-nx: N&B sub_821CAF18, signature 0.88 (next 0.59)
-BANJO_RENUT_HOOK(sub_824D01C8, D3DDevice_AddRef_hook);  // D3DDevice_AddRef  // katamari-nx: N&B sub_82634AD0, signature 1.00 (next 0.43)
-BANJO_RENUT_HOOK(sub_824D0430, D3DDevice_AcquireThreadOwnership_hook);  // D3DDevice_AcquireThreadOwnership  // katamari-nx: N&B sub_82634B40, signature 1.00 (next 0.78)
-BANJO_RENUT_HOOK(sub_824D0470, D3DDevice_ReleaseThreadOwnership_hook);  // D3DDevice_ReleaseThreadOwnership  // katamari-nx: N&B sub_82634B80, signature 1.00 (next 0.46)
-BANJO_RENUT_HOOK(sub_824E6410, D3DDevice_GetDeviceCaps_hook);  // D3DDevice_GetDeviceCaps  // katamari-nx: N&B sub_82641480, D3DDevice_GetDeviceCaps: memcpy(out, 0x820FC1F8, 304), N&B's memcpy(out, 0x82161B30, 304)
-BANJO_RENUT_UNHOOKED_HOOK(sub_82641498, D3DDevice_GetDisplayMode_hook);  // D3DDevice_GetDisplayMode  // katamari-nx: not hooked (signature too weak or ambiguous (sub_824E67A0 0.38, next 0.35))
-BANJO_RENUT_UNHOOKED_HOOK(sub_8225D1D0, D3DDevice_BlockOnFence_hook);  // D3DDevice_BlockOnFence  // katamari-nx: not hooked (signature too weak or ambiguous (sub_824E8610 0.51, next 0.51))
-BANJO_RENUT_HOOK(sub_824E89E8, D3D_SynchronizeToPresentationInterval_hook);  // D3D_SynchronizeToPresentationInterval  // katamari-nx: N&B sub_82258778, D3D_SynchronizeToPresentationInterval: called by Present before the resolve; sig 0.72/0.39
-BANJO_RENUT_UNHOOKED_HOOK(sub_8263D4B8, D3DResource_GetDevice_hook);  // D3DResource_GetDevice  // katamari-nx: not hooked (signature too weak or ambiguous (sub_824E8610 0.43, next 0.43))
-BANJO_RENUT_UNHOOKED_HOOK(sub_82BC8078, D3D_IsFusion_hook);  // D3D_IsFusion  // katamari-nx: not hooked (signature too weak or ambiguous (sub_824903A8 0.56, next 0.43))
-BANJO_RENUT_HOOK(sub_824DE218, D3DDevice_SetGammaRamp_hook);  // D3DDevice_SetGammaRamp  // katamari-nx: N&B sub_82636F48, D3DDevice_SetGammaRamp: InitializePresentationParameters calls it, then SetPWLGamma, in N&B's order; sig 0.63 for both
-BANJO_RENUT_HOOK(sub_824DE2F8, D3DDevice_SetPWLGamma_hook);  // D3DDevice_SetPWLGamma  // katamari-nx: N&B sub_82637018, D3DDevice_SetPWLGamma: as above
-BANJO_RENUT_HOOK(sub_824D0598, Direct3D_CreateDevice_hook);  // Direct3D_CreateDevice  // katamari-nx: N&B sub_82634990, Direct3D_CreateDevice: allocates the 0x5700 device (li r3,22272 / 128 alignment, sub_824D0240), calls the device init sub_824E18D0 (XenonGpu_Initialize, InitializePresentationParameters, InitializeApiState); sig 0.39 because N&B inlines that init
-BANJO_RENUT_HOOK(sub_824D0368, D3DDevice_Release_hook);  // D3DDevice_Release  // katamari-nx: N&B sub_82634AE8, signature 1.00 (next 0.59)
-BANJO_RENUT_HOOK(sub_824ED278, D3D_XenonGpu_Initialize_hook);  // D3D_XenonGpu_Initialize  // katamari-nx: N&B sub_8264B748, D3D_XenonGpu_Initialize: called by the device init sub_824E18D0 after the -1 words; sig 0.66/0.23
-BANJO_RENUT_HOOK(sub_824E11A0, D3D_InitializeApiState_hook);  // D3D_InitializeApiState  // katamari-nx: N&B sub_82641BC8, D3D_InitializeApiState: called by the device init; reads PresentInterval +13572 and BehaviorFlags +22264; sig 0.58/0.25
-BANJO_RENUT_HOOK(sub_824E1408, D3D_InitializePresentationParameters_hook);  // D3D_InitializePresentationParameters  // katamari-nx: N&B sub_82641EA8, D3D_InitializePresentationParameters: makes the auto surfaces (+14800..14808) with CreateTexture / CreateSurface; sig 0.65/0.27
-BANJO_RENUT_HOOK(sub_824E1B50, D3D_CDevice_Uninitialize_hook);  // D3D_CDevice_Uninitialize  // katamari-nx: N&B sub_82642568, D3D_CDevice_Uninitialize: VdShutdownEngines, VdSetGraphicsInterruptCallback; sig 0.40/0.26
-BANJO_RENUT_HOOK(sub_824E0298, KickOff_hook);  // D3D_CDevice_KickOff  // katamari-nx: N&B sub_821DFFF0, signature 0.80 (next 0.41)
-BANJO_RENUT_HOOK(sub_824E0110, KickOffSegment_hook);  // D3D_CDevice_KickOffSegment  // katamari-nx: N&B sub_821DFC08, D3D_CDevice_KickOffSegment: sig 0.71/0.31; CommandBuffer +13492, InKickOff +13216 as the zones say
-BANJO_RENUT_HOOK(sub_824E04B0, BeginRingBig_hook);  // D3D_CDevice_BeginRingBig  // katamari-nx: N&B sub_821C7360, D3D_CDevice_BeginRingBig: sig 0.67/0.32
-BANJO_RENUT_HOOK(sub_8255A200, BeginRingManual_hook);  // D3D_CDevice_BeginRingManual  // katamari-nx: N&B sub_82A6DD88, signature 1.00 (next 0.46)
-BANJO_RENUT_HOOK(sub_824DF3F0, RingBufferDeviceAllocate_hook);  // D3D_RingBufferDeviceAllocate  // katamari-nx: N&B sub_821FC4B8, D3D_RingBufferDeviceAllocate: sig 0.61/0.31
-BANJO_RENUT_UNHOOKED_HOOK(sub_821FC318, AllocateInlineData_hook);  // D3D_CDevice_AllocateInlineData  // katamari-nx: not hooked (signature too weak or ambiguous (sub_824DFF98 0.38, next 0.31))
-BANJO_RENUT_HOOK(sub_824E05E8, D3DDevice_SetRingBufferParameters_hook);  // D3DDevice_SetRingBufferParameters  // katamari-nx: N&B sub_82640090, D3DDevice_SetRingBufferParameters: the VdInitializeRingBuffer caller; sig 0.70/0.21
-BANJO_RENUT_HOOK(sub_824E8E90, D3DDevice_Swap_hook);  // D3DDevice_Swap  // katamari-nx: N&B sub_822554F8, D3DDevice_Swap: the only VdSwap caller; sig 0.53/0.26
-BANJO_RENUT_UNHOOKED_HOOK_SHARED(sub_82640818, D3DDevice_BeginCommandBuffer_hook);  // D3DDevice_BeginCommandBuffer  // katamari-nx: not hooked (D3DDevice_BeginCommandBuffer: no clear counterpart (sig 0.27); census first)
-BANJO_RENUT_UNHOOKED_HOOK(sub_82640DE8, D3DDevice_EndCommandBuffer_hook);  // D3DDevice_EndCommandBuffer  // katamari-nx: not hooked (D3DDevice_EndCommandBuffer: no clear counterpart (sig 0.49/0.48))
-BANJO_RENUT_UNHOOKED_HOOK_SHARED(sub_821F1A78, D3DDevice_RunCommandBuffer_hook);  // D3DDevice_RunCommandBuffer  // katamari-nx: not hooked (D3DDevice_RunCommandBuffer: no clear counterpart (sig 0.50/0.48))
-BANJO_RENUT_HOOK(sub_824DFC48, BlockOnFence_hook);  // D3D_CDevice_BlockOnFence  // katamari-nx: N&B sub_8225D370, D3D_CDevice_BlockOnFence: sig 0.55/0.32
-BANJO_RENUT_HOOK(sub_824D0290, CBlocker_Check_hook);  // D3D_CBlocker_Check  // katamari-nx: N&B sub_82634740, D3D_CBlocker_Check: sig 0.66/0.26
-BANJO_RENUT_HOOK(sub_824E03D0, IsFencePending_hook);  // D3DDevice_IsFencePending  // katamari-nx: N&B sub_8225D468, D3DDevice_IsFencePending: sig 0.71/0.47
+// ---------------------------------------------------------------------------
+// Sleeping Dogs device, ring, sync, fence & query hooks (XDK 21076)
+// ---------------------------------------------------------------------------
+
+REX_EXTERN(__imp__sub_82BD4580);  // Direct3D_CreateDevice, the original
+REX_EXTERN(__imp__sub_82BE81F0);  // D3D::InitializePresentationParameters (CDevice*, D3DPRESENT_PARAMETERS*)
+REX_EXTERN(__imp__sub_82BE7820);  // D3D::InitializeApiState (CDevice*)
+
+namespace {
+
+void SdCreateDevice(PPCContext &ctx, uint8_t *base) {
+  const u32 device_type = ctx.r4.u32;
+  u32 behavior_flags = ctx.r6.u32;
+  const u32 present_parameters = ctx.r7.u32;
+  const u32 out_va = ctx.r8.u32;
+  const bool title_device = device_type != kDeviceTypeNoHardware;
+  if (!records::Init()) {
+    ctx.r3.u64 = kE_OUTOFMEMORY;
+    return;
+  }
+  if (!g_ring_sink)
+    g_ring_sink = records::AllocPhysicalBlock(kRingSinkSize);
+  if (!g_ring_data)
+    g_ring_data = records::AllocPhysicalBlock(kRingDataSize);
+  const u32 fence_va = records::AllocPhysicalBlock(0x80 + 0x20);
+  if (!g_ring_sink || !g_ring_data || !fence_va) {
+    RGPU_ERROR("Direct3D_CreateDevice: guest allocation failed");
+    ctx.r3.u64 = kE_OUTOFMEMORY;
+    return;
+  }
+  std::memset(GuestPtr<u8>(g_ring_sink), 0, kRingSinkSize);
+  std::memset(GuestPtr<u8>(fence_va), 0, 0x80 + 0x20);
+
+  // Create Sleeping Dogs' no-hardware device using its own CreateDevice so all XDK 21076
+  // private structures are initialized natively.
+  ctx.r4.u64 = kDeviceTypeNoHardware;
+  __imp__sub_82BD4580(ctx, base);
+  if (ctx.r3.u32 != 0)
+    return;
+  const u32 device_va = LoadGuestU32(out_va);
+  native::Device d = native::DeviceAt(device_va);
+  if (!d) {
+    ctx.r3.u64 = kE_OUTOFMEMORY;
+    return;
+  }
+  u8 *bytes = d.bytes;
+  // Initialize the intrusive callback/query list head skipped by the NoHardware path
+  // so CreateQuery (0x82BE4A68) / InsertCallback never dereference null.
+  bytes[0x5F8C] = 0;
+  WriteU32(bytes, 0x5F90, 0);
+  WriteU32(bytes, 0x5F94, device_va + 0x5F94);
+  WriteU32(bytes, 0x5F98, device_va + 0x5F94);
+
+  bytes[kDeviceOffsetFlags2] &= u8(~0x20);
+  bytes[kDeviceOffsetFlags2] |= kDeviceFlagImmediateFences;
+  WriteU32(bytes, kDeviceOffsetFenceCompletion, fence_va);
+  WriteU32(bytes, 11028, fence_va + 0x80);
+  native::RewindRing(d);
+
+  if (title_device) {
+    RtlInitializeCriticalSection(device_va + kDeviceOffsetCriticalSection0);
+    RtlInitializeCriticalSection(device_va + kDeviceOffsetCriticalSection1);
+    if (const u32 global = LoadGuestU32(kVdGlobalDeviceImportSlot))
+      *GuestPtr<be_u32>(global) = device_va;
+    if (!(behavior_flags & 0x100) && !(behavior_flags & 0x3F000000))
+      behavior_flags |= 0xC000000;
+    WriteU32(bytes, d3d::kDeviceOffsetBehaviorFlags, behavior_flags);
+    WriteU32(bytes, kDeviceOffsetsMinusOne[0], 0xFFFFFFFFu);
+    WriteU32(bytes, kDeviceOffsetsMinusOne[1], 0xFFFFFFFFu);
+    const float frequency = float(KeQueryPerformanceFrequency());
+    d.SetF(kDeviceOffsetPerfFrequency, frequency);
+    d.SetF(kDeviceOffsetPerfFrequency + 4, frequency > 0.0f ? 1.0f / frequency : 0.0f);
+    if (present_parameters) {
+      ctx.r3.u64 = device_va;
+      ctx.r4.u64 = present_parameters;
+      __imp__sub_82BE81F0(ctx, base);
+      if (!ctx.r3.u32) {
+        RGPU_ERROR("Direct3D_CreateDevice: InitializePresentationParameters failed");
+        ctx.r3.u64 = kE_OUTOFMEMORY;
+        return;
+      }
+    }
+    ctx.r3.u64 = device_va;
+    __imp__sub_82BE7820(ctx, base);
+    native::RewindRing(d);
+    bytes[kDeviceOffsetFlags2] &= u8(~kDeviceFlagImmediateFences);
+    Video::SetGuestDevice(device_va);
+  } else {
+    native::TrackDeviceTouches(device_va);
+  }
+  RGPU_INFO("Guest D3D device (type {}) created at {:#010x}", device_type, device_va);
+  ctx.r3.u64 = 0;  // S_OK
+}
+
+void SdSynchronizeToPresentationInterval_hook(u32 device_va, u32 /*immediate*/) {
+  native::Device d = native::DeviceAt(device_va);
+  if (d)
+    d.SetB(d3d::kDeviceOffsetSwapFlags, d.B(d3d::kDeviceOffsetSwapFlags) | d3d::kSwapFlagPending);
+}
+
+}  // namespace
+
+SD_RENUT_HOOK_RAW(sub_82BD4580) {  // Direct3D_CreateDevice
+  SdCreateDevice(ctx, base);
+}
+SD_RENUT_HOOK(sub_82BD87C8, SdSynchronizeToPresentationInterval_hook);  // D3D_SynchronizeToPresentationInterval
+SD_RENUT_HOOK_RAW(sub_82BD8C80) {  // D3DDevice_SynchronizeToPresentationInterval
+  SdSynchronizeToPresentationInterval_hook(ctx.r3.u32, 0);
+}
+SD_RENUT_HOOK(sub_82BDCF18, KickOff_hook);                            // CDevice::KickOff
+SD_RENUT_HOOK(sub_82BDCBD8, KickOff_hook);                            // CDevice::KickOffSegment
+SD_RENUT_HOOK(sub_82BDBE38, KickOffSegment_hook);                     // CDevice::BeginRingSegment
+SD_RENUT_HOOK(sub_82BDD150, BeginRingBig_hook);                       // CDevice::BeginRingBig
+SD_RENUT_HOOK(sub_82BDB908, RingBufferDeviceAllocate_hook);           // D3D::RingBufferDeviceAllocate
+SD_RENUT_HOOK(sub_82BDBD50, AllocateInlineData_hook);                 // CDevice::AllocateInlineData
+SD_RENUT_HOOK(sub_82BDD298, D3DDevice_SetRingBufferParameters_hook);  // D3DDevice_SetRingBufferParameters
+SD_RENUT_HOOK(sub_82BD8C88, D3DDevice_Swap_hook);                     // D3DDevice_Swap
+SD_RENUT_HOOK(sub_82BDBB38, BlockOnFence_hook);                       // CDevice::BlockOnFence
+SD_RENUT_HOOK(sub_82BD3D60, CBlocker_Check_hook);                     // CBlocker::Check
+SD_RENUT_HOOK(sub_82BDD058, IsFencePending_hook);                     // D3DDevice_IsFencePending
+SD_RENUT_HOOK(sub_82BDD240, D3DDevice_InsertCallback_hook);           // D3DDevice_InsertCallback
+SD_RENUT_HOOK(sub_82BDD1C8, D3DDevice_BlockUntilIdle_hook);           // D3DDevice_BlockUntilIdle
+SD_RENUT_HOOK(sub_82BE2550, D3DDevice_GetDeviceCaps_hook);            // D3DDevice_GetDeviceCaps
+
+SD_RENUT_HOOK_RAW(sub_82BE3200) {  // IDirect3DQuery9::Issue
+  const u32 query_va = ctx.r3.u32;
+  const u32 flags = ctx.r4.u32;
+  if (query_va) {
+    if (u8 *qbytes = GuestPtr<u8>(query_va)) {
+      if (flags & 1)  // D3DISSUE_END
+        qbytes[20] |= 0xC0;
+    }
+  }
+  ctx.r3.u64 = 0;  // S_OK
+}

@@ -30,12 +30,9 @@
 #include "renut_engine/gpu/banjo_renut_capture.h"
 #endif
 #include "cpu/banjo_enhancements.h"
-#if defined(KATAMARI_BUILTIN_CONFIG)
-#include "katamari_builtin_config.h"  // generated from app/katamari_switch_defaults.toml and katamari_switch.toml (CMake)
+#if defined(SLEEPING_DOGS_BUILTIN_CONFIG)
+#include "sleeping_dogs_builtin_config.h"  // generated from app/sleeping_dogs_switch_defaults.toml and sleeping_dogs_switch.toml (CMake)
 #endif
-namespace katamari::stage_diag {
-void Start();  // src/cpu/katamari_stage_diag.cpp
-}
 namespace blur::small_alloc {
 void Enable();  // blur-nx (2026-11-17, #220; renut-ultimate port 151): src/blur_small_alloc.cpp, after setup
 }
@@ -82,16 +79,16 @@ public:
     // katamari-nx (2026-11-02, sa2-nx's design): the Switch build's fixed settings, compiled in and applied before
     // katamari.toml, which holds only the player's options (a key added there still overrides these: test runs).
     std::string_view BuiltInConfig() const override {
-#if defined(KATAMARI_BUILTIN_CONFIG)
-        return kKatamariBuiltInConfig;
+#if defined(SLEEPING_DOGS_BUILTIN_CONFIG)
+        return kSleepingDogsBuiltInConfig;
 #else
         return {};
 #endif
     }
-    // Without a katamari.toml next to the NRO, the player's default one is written there.
+    // Without a Sleeping_Dogs-nx.toml next to the NRO, the player's default one is written there.
     std::string_view DefaultConfigFile() const override {
-#if defined(KATAMARI_BUILTIN_CONFIG)
-        return kKatamariPlayerConfig;
+#if defined(SLEEPING_DOGS_BUILTIN_CONFIG)
+        return kSleepingDogsPlayerConfig;
 #else
         return {};
 #endif
@@ -233,8 +230,6 @@ public:
         renut::dlc::InstallPackages(runtime());
         // One log line with every enhancement and whether it is active (src/cpu/banjo_enhancements.h).
         banjo::LogEnhancements();
-        // katamari-nx (2026-11-01): katamari_diag_game_state (off): the stage fields of the game state, as they change.
-        katamari::stage_diag::Start();
         // PC: function-level CPU profile (banjo_pc_profile_s = N seconds per report; 0 = off; from futari-nx).
         banjo::pc_profiler::Start();
         // Switch: per-thread CPU accounting, the optional sampler and the stall watchdog.
@@ -267,6 +262,19 @@ public:
     }
 
     void OnShutdown() override {
+        // Port 269 (2026-11-24, the Peggle 2 session's finding): the app's own dialogs go first, while the SDK's
+        // ImGuiDrawer still exists. ReXApp::OnDestroy frees the drawer right after OnShutdown, and these members
+        // were destroyed only later, in the app's destructor: each ImGuiDialog destructor calls the freed drawer's
+        // RemoveDialog, and Peggle 1's normal quit (the game ending its title) faulted at 0x0 in
+        // ImGui::IsAnyMouseDown (~GameMenuDialog -> ~ImGuiDialog -> ImGuiDrawer::ClearInput). The game menu first, as
+        // Peggle's fix; the overlays the same way. OnDestroy runs this on the UI thread, where the overlay pump records
+        // them (app_integration.cpp); port 159's close path runs it on a worker while the UI thread waits for it.
+        game_menu_.reset();
+        profiler_dialog_.reset();
+        fps_dialog_.reset();
+#if !REX_PLATFORM_SWITCH
+        mnk_dialog_.reset();
+#endif
 #if BANJO_RENUT_RENDERER
         if (banjo::renut_gpu::Active()) renut::gpu::ShutdownRenderer();
 #endif
@@ -282,17 +290,64 @@ public:
     // A game_root folder next to the executable is used when no path was given.
     // On the Switch that is sdmc:/switch/katamari-nx/game_root (the extracted disc).
     void OnConfigurePaths(rex::PathConfig& paths) override {
-#if defined(KATAMARI_BUILTIN_CONFIG)
-        // The player's settings file. Not renut.toml: the test builds' full one, left on an SD card, would override
-        // every built-in setting.
-        paths.config_path = rex::filesystem::GetExecutableFolder() / "katamari.toml";
+#if defined(SLEEPING_DOGS_BUILTIN_CONFIG)
+        // The player's settings file. Not renut.toml: test builds' full one left on an SD card would override built-in settings.
+        paths.config_path = rex::filesystem::GetExecutableFolder() / "Sleeping_Dogs-nx.toml";
 #endif
+        const auto folder = rex::filesystem::GetExecutableFolder();
+        std::error_code ec;
         if (paths.game_data_root.empty()) {
-            const auto folder = rex::filesystem::GetExecutableFolder();
-            std::error_code ec;
-            const auto extracted = folder / "game_root";
-            if (!folder.empty() && std::filesystem::is_directory(extracted, ec)) {
-                paths.game_data_root = extracted;
+            const std::filesystem::path game_candidates[] = {
+                folder.empty() ? std::filesystem::path() : (folder / "game"),
+                folder.empty() ? std::filesystem::path() : (folder / "game_root"),
+#if REX_PLATFORM_SWITCH
+                std::filesystem::path("/switch/Sleeping_Dogs-nx/game"),
+                std::filesystem::path("/switch/Sleeping_Dogs-nx/game_root"),
+#endif
+            };
+            for (const auto& candidate : game_candidates) {
+                if (candidate.empty()) continue;
+                ec.clear();
+                if (std::filesystem::is_directory(candidate, ec)) {
+                    paths.game_data_root = candidate;
+                    break;
+                }
+            }
+        }
+        if (paths.update_data_root.empty()) {
+            const std::filesystem::path update_candidates[] = {
+                folder.empty() ? std::filesystem::path() : (folder / "Update"),
+                folder.empty() ? std::filesystem::path() : (folder / "update"),
+                paths.game_data_root.empty() ? std::filesystem::path() : (paths.game_data_root / "Update"),
+                paths.game_data_root.empty() ? std::filesystem::path() : (paths.game_data_root / "update"),
+#if REX_PLATFORM_SWITCH
+                std::filesystem::path("/switch/Sleeping_Dogs-nx/Update"),
+                std::filesystem::path("/switch/Sleeping_Dogs-nx/update"),
+#endif
+            };
+            auto has_default_xexp = [&ec](const std::filesystem::path& dir) {
+                ec.clear();
+                if (std::filesystem::is_regular_file(dir / "default.xexp", ec)) return true;
+                ec.clear();
+                return std::filesystem::is_regular_file(dir / "DEFAULT.XEXP", ec);
+            };
+            for (const auto& candidate : update_candidates) {
+                if (candidate.empty()) continue;
+                ec.clear();
+                if (std::filesystem::is_directory(candidate, ec) && has_default_xexp(candidate)) {
+                    paths.update_data_root = candidate;
+                    break;
+                }
+            }
+            if (paths.update_data_root.empty()) {
+                for (const auto& candidate : update_candidates) {
+                    if (candidate.empty()) continue;
+                    ec.clear();
+                    if (std::filesystem::is_directory(candidate, ec) && !rex::filesystem::ListFiles(candidate).empty()) {
+                        paths.update_data_root = candidate;
+                        break;
+                    }
+                }
             }
         }
         renut::dlc::SetUserDataRoot(paths.user_data_root);  // the folder the DLC installer checks for installed ones

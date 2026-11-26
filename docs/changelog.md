@@ -347,3 +347,60 @@ Ports 1-43 are the first round: the universal fixes of the other ports' renderer
 - Port 234 (from banjo-nx): the shader compiler's share of its core counts every compile.
 - Port 234, its follow-up (from banjo-nx): a draw's shader compile never waits behind the compile rest.
 - Port 235 (from banjo-nx): profile_per_draw.py, ab_halves.py, deko3d_miss_coverage.py --nearest.
+- Port 236 (from banjo-nx): the renderer's diagnostic censuses compiled out of the Switch build (BANJO_SWITCH_DIAG_CENSUS, off).
+- Port 237 (from banjo-nx): the GPU round's On() is one byte load.
+- Port 238 (from banjo-nx): one copy each of FillTextures, PushFloatConstants and Replay; train PGO again after ports 236-238.
+- Port 239 (from banjo-nx): BANJO_SWITCH_RENUT_DEBUG_INFO (-g for the renderer and plume, the same code) and tools/profile_inline.py.
+- Port 240 (from banjo-nx): the NaN flush key read once a constant upload, not once a group.
+- Port 241 (from banjo-nx): an urgent shader compile (a fetch-specialised pipeline) takes no compile rest.
+- Port 242 (from banjo-nx): -fno-threadsafe-statics on the switches' files the draw path calls (ultimate.cpp, banjo_renut_tuning.cpp, render_thread.cpp); AbTargets under std::call_once.
+- Port 243 (from banjo-nx): the A/B word as a plain int for the draw path (g_ab_off_plain); Latch() tests a flag on its own line.
+- Port 244 (from banjo-nx): the 10 s report's per-draw counts off with log_level "off" or banjo_renut_draw_counts = false (the A/B's draw count kept).
+- Port 245 (from banjo-nx): the GPU round's On() answers as plain bytes.
+- Port 246 (from banjo-nx): FillTextures' skips: an unasked call's compare and copy, a slot answer's epoch buckets (A/B 170).
+- Port 247 (from banjo-nx): PrefetchShaderBehind skipped for a stage whose shader is the last op's (A/B 171).
+- Port 248 (from banjo-nx): TextureFetch::FromGuest in NEON.
+- Port 249 (from banjo-nx): banjo_renut_ring_spin_us, an experiment (0, off).
+- Port 250 turns port 161's banjo_deko3d_copy_run_barriers off by default: on Blur's console it drew rainbow colour
+  fringes in races, its release NRO too (the ghosting port 181 blamed on the texture park).
+- Port 251 (from banjo-nx): the deko3d command stage on the system core (4-core mode; the render thread records, a
+  thread on core 3 plays into deko3d), the cache-warming helper and render-thread cycles 1-4: in N&B on the console the
+  render thread -14.9 % a draw, fps +6.4 %. Kick submits off and the SMAA hand-over on, on the Switch.
+- Port 252: four cores for Katamari again (its forwarder 0100080021954000 in its tomls), so port 251's stage has core 3.
+- Port 253 (from rr6-nx): tools/deko3d_variant_cache.py --generic also writes each pipeline's own generic variant
+  (926, 950-973 and 977 stay in it), which the prebuild otherwise compiled blocking: RR6's 10 % GPU gap after the sync.
+- Port 254: the uam compile thread on core 2 by default (banjo_system_core_uam off); port 251's stage and warm helper
+  keep core 3, where a race compile took minutes under them.
+- Port 255: dynamic resolution with a switch for each mode (handheld off, docked on at 972-1080 by default),
+  the game menu's fixed and dynamic resolution rows for each.
+- Port 256 (from sasrt-nx): sasrt_compile_threads_core (2): every shader compile thread on core 2 (-1 floating, -2 the
+  old keys).
+- Port 257 (from sasrt-nx): sasrt_resolve_remake_carry: a resolve destination remade at a dynamic resolution step keeps
+  its content; sasrt_resolve_alias_previous, off.
+- Port 258 (from sasrt-nx): weak stand-ins for the FPS overlay's counter and RenderDoc's game frame tick, so ports
+  without those files build display_sync.cpp and frame_stats.cpp.
+- Port 259 (from sasrt-nx, rr6-nx, culdcept-nx): the smaller game files in the SDK: .lz4b version 2 (ZXC), NAME.hevc
+  (H.265 movies), NAME.opcm (PCM as Opus), NAME.xmo / NAME.xmop (XMA as Opus), the merged lookup, libopus (rexopus) and
+  tools/switch/nxvideo as the static library renut_nxvideo.
+- Port 260 (from sasrt-nx): its render-thread rounds 2-4's 13 universal items (A/B 190-203, groups 241-243), on.
+- Port 261 (from sasrt-nx): sasrt_resolve_alias_previous (off) no longer takes a read of the latest depth resolve's
+  words (stripes through SASRT's far scenery below 1x).
+- Port 262 (from the Cave ports): the handheld GPU boost (RexSwitchApmApply) changes nothing when the clocks read 0
+  (Ryujinx: the SDK overlays drawn after it stayed invisible).
+- Port 263: sasrt_gpu_seed_cpu_direct off by default (banjo-nx's vertex explosions with it on).
+- Port 264 (culdcept-nx's two-size VFS index, for every kind): the index keeps a stand-in's SD size, so a game
+  folder with .lz4b / .hevc / .opcm / .xmo / .xmop files is no longer scanned again at every start.
+- Port 265 (rr6-nx's): downloadable content read in place from its packages, no longer unpacked at the first start.
+- Port 266: a VFS index made by the web installer is taken from a renamed folder and always validated, so the first
+  start skips the full scan.
+- Port 267 (Katamari): the movies by FFmpeg's WMV3 decoder, or by NVDEC once the installer re-encoded them to H.265.
+- Port 268: predicated tiling: a draw predicated to one tile keeps its screen viewport (Katamari's collection
+  screen, columns 2 and 4).
+- Port 269 (the Peggle 2 session's finding): the app's dialogs are released in OnShutdown, before the SDK frees
+  their drawer (a normal quit faulted in ~GameMenuDialog).
+- Port 270 (sasrt-nx 1.0.1, blur-nx's): newlib's break moves under malloc's lock, and the GPU region's free bottom
+  goes back before a move fails (in place: no malloc inside newlib's extend).
+- Port 271 (sasrt-nx 1.0.1): the memory governor watches the CPU side's own room (heap and the region's free
+  bottom), and the GPU region leaves the CPU side a reserve (sasrt_region_cpu_reserve_mb, 160).
+- Port 272 (sasrt-nx 1.0.1): sasrt_dynamic_docked_start_top, off: docked dynamic resolution may start at its top.
+- Port 273 (sasrt-nx 1.0.1): a bad_alloc crash reason gets the heap's figures.

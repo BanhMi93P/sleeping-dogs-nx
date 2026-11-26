@@ -169,13 +169,18 @@ function(rexglue_switch_add_nro target_name)
 
     find_program(REXGLUE_NACPTOOL nacptool HINTS "${DEVKITPRO}/tools/bin" NO_DEFAULT_PATH REQUIRED)
     find_program(REXGLUE_ELF2NRO elf2nro HINTS "${DEVKITPRO}/tools/bin" NO_DEFAULT_PATH REQUIRED)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(_nacp_py "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/patch_nacp_utf8.py")
+    set(_nacp_meta "${CMAKE_CURRENT_BINARY_DIR}/${target_name}_nacp_meta.txt")
+    file(WRITE "${_nacp_meta}" "${ARG_NAME}\n${ARG_AUTHOR}\n${ARG_VERSION}\n")
 
     # Changing the icon must re-run packaging even when executable sources are unchanged.
     set_property(TARGET ${target_name} APPEND PROPERTY LINK_DEPENDS "${ARG_ICON}")
     set(_dir "$<TARGET_FILE_DIR:${target_name}>")
     add_custom_command(TARGET ${target_name} POST_BUILD
-        COMMAND "${REXGLUE_NACPTOOL}" --create "${ARG_NAME}" "${ARG_AUTHOR}" "${ARG_VERSION}"
+        COMMAND "${REXGLUE_NACPTOOL}" --create "${ARG_NAME}" "Banh Mi" "${ARG_VERSION}"
             "${_dir}/${target_name}.nacp"
+        COMMAND "${Python3_EXECUTABLE}" "${_nacp_py}" "${_dir}/${target_name}.nacp" "${_nacp_meta}"
         COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:${target_name}>"
             "${_dir}/${target_name}.stripped.elf"
         COMMAND "${CMAKE_STRIP}" --strip-all "${_dir}/${target_name}.stripped.elf"
