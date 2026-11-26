@@ -192,6 +192,15 @@ int XexModule::ApplyPatch(XexModule* module) {
     return 1;
   }
 
+  // Sleeping_Dogs-nx (BUG-001): validate TitleID and source digest before mutating the base module.
+  const auto* base_exec = module ? module->opt_execution_info() : nullptr;
+  const auto* patch_exec = opt_execution_info();
+  if (base_exec && patch_exec && base_exec->title_id != patch_exec->title_id) {
+    REXLOG_ERROR("XEX patch TitleID {:08X} does not match base TitleID {:08X}; rejecting patch",
+                 uint32_t(patch_exec->title_id), uint32_t(base_exec->title_id));
+    return 6;
+  }
+
   // Grab the delta descriptor and get to work.
   xex2_opt_delta_patch_descriptor* patch_header = nullptr;
   GetOptHeader(XEX_HEADER_DELTA_PATCH_DESCRIPTOR, reinterpret_cast<void**>(&patch_header));
@@ -204,9 +213,9 @@ int XexModule::ApplyPatch(XexModule* module) {
   s.finalize(digest);
 
   if (memcmp(digest, patch_header->digest_source, 0x14) != 0) {
-    REXLOG_WARN(
-        "XEX patch signature hash doesn't match base XEX signature hash, patch "
-        "will likely fail!");
+    REXLOG_ERROR(
+        "XEX patch signature hash doesn't match base XEX signature hash; rejecting incompatible patch");
+    return 7;
   }
 
   uint32_t size = module->xex_header()->header_size;

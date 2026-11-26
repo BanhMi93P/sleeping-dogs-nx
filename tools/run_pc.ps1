@@ -6,7 +6,7 @@
 # swapchain, which a minimised window does not get.
 # -Game: points read-only at W:/game (default); -Update at W:/dlc-update/update; -Dlc at W:/dlc.
 param([int]$Seconds = 90, [string]$Name = "run", [int]$Every = 15, [string]$Extra = "", [switch]$Visible,
-      [string]$Game = "W:/game", [string]$Update = "W:/dlc-update/update", [string]$Dlc = "W:/dlc")
+    [string]$Game = "W:/game", [string]$Update = "W:/dlc-update/update", [string]$Dlc = "W:/dlc")
 $root = Split-Path -Parent $PSScriptRoot
 $dir = Join-Path $root "app\out\pc"
 $exe = Join-Path $dir "renut.exe"
@@ -16,17 +16,17 @@ $log = Join-Path $logs "$Name.log"
 Remove-Item $log -ErrorAction SilentlyContinue
 $min = if ($Visible) { "false" } else { "true" }
 $args = @("--log_file=$log", "--audio_mute=true", "--window_start_minimized=$min", "--fullscreen=false",
-          "--game_data_root=$Game", "--update_data_root=$Update", "--renut_dlc_folder=$Dlc",
-          "--user_data_root=$root/out/pc_user", "--banjo_renderer=renut", "--renut_gpu_backend=vulkan",
-          "--license_mask=4294967295", "--gpu_allow_invalid_fetch_constants=true", "--msaa_level=1",
-          "--nfsmw_captura_cada_s=$Every", "--nfsmw_captura_max=60", "--log_file_writer=false") +
-        @($Extra -split ' ' | Where-Object { $_ })
+    "--game_data_root=$Game", "--update_data_root=$Update", "--renut_dlc_folder=$Dlc",
+    "--user_data_root=$root/out/pc_user", "--banjo_renderer=renut", "--renut_gpu_backend=vulkan",
+    "--license_mask=4294967295", "--gpu_allow_invalid_fetch_constants=true", "--msaa_level=1",
+    "--nfsmw_captura_cada_s=$Every", "--nfsmw_captura_max=60", "--log_file_writer=false") +
+@($Extra -split ' ' | Where-Object { $_ })
 # banjo-nx (2026-11-19): Start-Process joins -ArgumentList's elements with spaces and quotes none of them, so a path
 # with a space ("D:\Banjo kazooie port\...") split into two arguments and the run wrote no log.
 $args = @($args | ForEach-Object { if ($_ -match ' ' -and $_ -notmatch '^".*"$') { '"' + $_ + '"' } else { $_ } })
 $style = if ($Visible) { "Normal" } else { "Minimized" }
 $p = Start-Process -FilePath $exe -ArgumentList $args -WorkingDirectory $dir -PassThru -WindowStyle $style `
-     -RedirectStandardError (Join-Path $logs "stderr.txt") -RedirectStandardOutput (Join-Path $logs "stdout.txt")
+    -RedirectStandardError (Join-Path $logs "stderr.txt") -RedirectStandardOutput (Join-Path $logs "stdout.txt")
 Write-Output "started pid $($p.Id)"
 $deadline = (Get-Date).AddSeconds($Seconds)
 while ((Get-Date) -lt $deadline -and -not $p.HasExited) { Start-Sleep -Seconds 2 }
@@ -35,7 +35,7 @@ else { Write-Output "exited by itself with code $($p.ExitCode)" }
 Start-Sleep -Seconds 1
 # The captures land next to the executable (nfsmw_nativo_captura.cpp); move this run's into its folder.
 Get-ChildItem $dir -Filter "*.png" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $p.StartTime } |
-    Move-Item -Destination $logs -Force -ErrorAction SilentlyContinue
+Move-Item -Destination $logs -Force -ErrorAction SilentlyContinue
 Get-ChildItem (Join-Path $dir "capturas") -Filter "*.png" -ErrorAction SilentlyContinue |
-    Where-Object { $_.LastWriteTime -gt $p.StartTime } | Move-Item -Destination $logs -Force -ErrorAction SilentlyContinue
+Where-Object { $_.LastWriteTime -gt $p.StartTime } | Move-Item -Destination $logs -Force -ErrorAction SilentlyContinue
 if (Test-Path $log) { Get-Content $log -Tail 25 }

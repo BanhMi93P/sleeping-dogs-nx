@@ -8,15 +8,15 @@
 #include <rex/logging.h>
 #include <rex/platform.h>
 
-#if REX_PLATFORM_SWITCH
+#if REX_PLATFORM_SWITCH && defined(REX_HAS_LIBOPUS)
 #include <opus.h>
-#else
+#elif !REX_PLATFORM_SWITCH
 #include <rex/platform/dynlib.h>
 #endif
 
 namespace rex::filesystem::opus {
 
-#if REX_PLATFORM_SWITCH
+#if REX_PLATFORM_SWITCH && defined(REX_HAS_LIBOPUS)
 
 struct Decoder {
   OpusDecoder* d;
@@ -43,6 +43,15 @@ void Reset(Decoder* decoder) { opus_decoder_ctl(decoder->d, OPUS_RESET_STATE); }
 int Decode(Decoder* decoder, const uint8_t* packet, int size, float* pcm, int max_samples) {
   return opus_decode_float(decoder->d, packet, size, pcm, max_samples, 0);
 }
+
+#elif REX_PLATFORM_SWITCH
+
+struct Decoder {};
+
+Decoder* Create(int) { return nullptr; }
+void Destroy(Decoder*) {}
+void Reset(Decoder*) {}
+int Decode(Decoder*, const uint8_t*, int, float*, int) { return 0; }
 
 #else  // a PC: libopus loaded on first use
 

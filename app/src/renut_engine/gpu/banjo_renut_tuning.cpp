@@ -1381,6 +1381,12 @@ void StatsGameFrame() {
   const double since = std::chrono::duration<double>(now - g_stats.last_report).count();
   if (since < 10.0)
     return;
+  if (auto* core_log = ::rex::GetLoggerRaw(::rex::log::core());
+      !core_log || !core_log->should_log(spdlog::level::info)) {
+    g_stats.total = {};
+    g_stats.last_report = now;
+    return;
+  }
   // blur-nx (2026-11-17, the Renut audit's #31, a census): this report is built on the game thread at its Swap (the
   // Game Master in Blur), under g_stats.mutex; how long it takes is logged at its end (the next report says the last).
   struct ReportClock {

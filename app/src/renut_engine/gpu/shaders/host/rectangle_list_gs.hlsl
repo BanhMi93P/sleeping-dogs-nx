@@ -30,30 +30,9 @@ struct Vertex
     float clipDistance : SV_ClipDistance0;
 };
 
-// a + b - c for every output: the corner across the diagonal a-b from c.
-Vertex Opposite(Vertex a, Vertex b, Vertex c)
+float2 ScreenPosition(float4 pos)
 {
-    Vertex d;
-    d.position = a.position + b.position - c.position;
-    [unroll] for (uint i = 0; i < 16; ++i)
-        d.texcoord[i] = a.texcoord[i] + b.texcoord[i] - c.texcoord[i];
-    [unroll] for (uint j = 0; j < 2; ++j)
-        d.color[j] = a.color[j] + b.color[j] - c.color[j];
-    [unroll] for (uint k = 0; k < 3; ++k)
-        d.normal[k] = a.normal[k] + b.normal[k] - c.normal[k];
-    d.tangent = a.tangent + b.tangent - c.tangent;
-    d.binormal = a.binormal + b.binormal - c.binormal;
-    d.fog = a.fog + b.fog - c.fog;
-    d.position2 = a.position2 + b.position2 - c.position2;
-    d.pointCoord = a.pointCoord + b.pointCoord - c.pointCoord;
-    d.pointSize = a.pointSize + b.pointSize - c.pointSize;
-    d.clipDistance = a.clipDistance + b.clipDistance - c.clipDistance;  // renut-ultimate
-    return d;
-}
-
-float2 ScreenPosition(Vertex v)
-{
-    return v.position.xy / v.position.w;
+    return pos.xy / pos.w;
 }
 
 // How far the corner at p is from a right angle: 0 when its edges to a and b
@@ -63,21 +42,59 @@ float Skew(float2 p, float2 a, float2 b)
     return abs(dot(a - p, b - p));
 }
 
+// Emit directly from input[idx] without passing Vertex structs by value: passing input[0..2] to helper functions
+// makes DXC/SPIRV-Cross materialize three full local Vertex copies at entry, overflowing uam's geometry shader limit
+// once SV_ClipDistance0 is present alongside FOG0 and POSITION2.
+#define EMIT_CORNER(idx) do { \
+    Vertex v; \
+    v.position = input[idx].position; \
+    [unroll] for (uint i = 0; i < 16; ++i) v.texcoord[i] = input[idx].texcoord[i]; \
+    [unroll] for (uint j = 0; j < 2; ++j) v.color[j] = input[idx].color[j]; \
+    [unroll] for (uint k = 0; k < 3; ++k) v.normal[k] = input[idx].normal[k]; \
+    v.tangent = input[idx].tangent; \
+    v.binormal = input[idx].binormal; \
+    v.fog = input[idx].fog; \
+    v.position2 = input[idx].position2; \
+    v.pointCoord = input[idx].pointCoord; \
+    v.pointSize = input[idx].pointSize; \
+    v.clipDistance = input[idx].clipDistance; \
+    output.Append(v); \
+} while (false)
+
+// a + b - c for every output: the corner across the diagonal a-b from c.
+#define EMIT_OPPOSITE(a, b, c) do { \
+    Vertex d; \
+    d.position = input[a].position + input[b].position - input[c].position; \
+    [unroll] for (uint i = 0; i < 16; ++i) \
+        d.texcoord[i] = input[a].texcoord[i] + input[b].texcoord[i] - input[c].texcoord[i]; \
+    [unroll] for (uint j = 0; j < 2; ++j) \
+        d.color[j] = input[a].color[j] + input[b].color[j] - input[c].color[j]; \
+    [unroll] for (uint k = 0; k < 3; ++k) \
+        d.normal[k] = input[a].normal[k] + input[b].normal[k] - input[c].normal[k]; \
+    d.tangent = input[a].tangent + input[b].tangent - input[c].tangent; \
+    d.binormal = input[a].binormal + input[b].binormal - input[c].binormal; \
+    d.fog = input[a].fog + input[b].fog - input[c].fog; \
+    d.position2 = input[a].position2 + input[b].position2 - input[c].position2; \
+    d.pointCoord = input[a].pointCoord + input[b].pointCoord - input[c].pointCoord; \
+    d.pointSize = input[a].pointSize + input[b].pointSize - input[c].pointSize; \
+    d.clipDistance = input[a].clipDistance + input[b].clipDistance - input[c].clipDistance; \
+    output.Append(d); \
+} while (false)
+
 // The strip from the right angle c, then a and b, then the corner across the diagonal a-b.
-void EmitRectangle(Vertex c, Vertex a, Vertex b, inout TriangleStream<Vertex> output)
-{
-    output.Append(c);
-    output.Append(a);
-    output.Append(b);
-    output.Append(Opposite(a, b, c));
-}
+#define EMIT_RECT(c, a, b) do { \
+    EMIT_CORNER(c); \
+    EMIT_CORNER(a); \
+    EMIT_CORNER(b); \
+    EMIT_OPPOSITE(a, b, c); \
+} while (false)
 
 [maxvertexcount(4)]
 void main(triangle Vertex input[3], inout TriangleStream<Vertex> output)
 {
-    const float2 p0 = ScreenPosition(input[0]);
-    const float2 p1 = ScreenPosition(input[1]);
-    const float2 p2 = ScreenPosition(input[2]);
+    const float2 p0 = ScreenPosition(input[0].position);
+    const float2 p1 = ScreenPosition(input[1].position);
+    const float2 p2 = ScreenPosition(input[2].position);
     const float s0 = Skew(p0, p1, p2);
     const float s1 = Skew(p1, p2, p0);
     const float s2 = Skew(p2, p0, p1);
@@ -87,15 +104,10 @@ void main(triangle Vertex input[3], inout TriangleStream<Vertex> output)
     else if (s2 < s0 && s2 < s1)
         corner = 2;
 
-    // Starting the strip from the right angle, in the given cyclic order,
-    // keeps the winding of the three given vertices for both triangles.
-    // Port 164 (from fnxf_xiii, its note of 2026-10-27): each corner by a constant index, one branch per right angle.
-    // input[corner] with a run-time index made SPIRV-Cross copy the three vertices into a local array of structs
-    // (fnxf_xiii: 52 KB of scratch a warp and 255 registers in uam's GS). The same vertices in the same order.
     if (corner == 0)
-        EmitRectangle(input[0], input[1], input[2], output);
+        EMIT_RECT(0, 1, 2);
     else if (corner == 1)
-        EmitRectangle(input[1], input[2], input[0], output);
+        EMIT_RECT(1, 2, 0);
     else
-        EmitRectangle(input[2], input[0], input[1], output);
+        EMIT_RECT(2, 0, 1);
 }

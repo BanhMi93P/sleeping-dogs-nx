@@ -293,6 +293,9 @@ rexglue_setup_target(renut GPU_PLUGINS xenos)
 if(REXGLUE_PLATFORM_SWITCH AND TARGET rexcore)
     target_compile_definitions(rexcore PRIVATE REX_SWITCH_FALLBACK_EXE="/switch/Sleeping_Dogs-nx/Sleeping_Dogs-nx.nro")
 endif()
+if(REXGLUE_PLATFORM_SWITCH AND TARGET rexglue_switch_startup)
+    target_compile_definitions(rexglue_switch_startup PRIVATE REX_SWITCH_FALLBACK_EXE="/switch/Sleeping_Dogs-nx/Sleeping_Dogs-nx.nro")
+endif()
 
 # banjo-nx (2026-10-16): Renut's Direct3D-level renderer as a second renderer, chosen at boot (banjo_renderer = "renut";
 # cmake/banjo_renut_gpu.cmake, docs/renut-renderer-port.md). OFF builds banjo-nx's own renderer only.

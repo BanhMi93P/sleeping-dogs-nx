@@ -5,6 +5,9 @@
 #include <rex/cvar.h>
 #include <rex/logging.h>
 #include <rex/platform.h>
+#include <rex/string.h>
+
+REXCVAR_DECLARE(std::string, profile);
 
 #include <cstdint>
 
@@ -282,6 +285,10 @@ bool EnhancementActive(EnhancementGroup group, bool own_key) {
 }
 
 void ApplyMasterSwitches() {
+  if (rex::string::compare_case(REXCVAR_GET(profile).c_str(), "safe") == 0) {
+    REXCVAR_SET(banjo_cpu_enhancements, false);
+    REXCVAR_SET(banjo_noncpu_enhancements, false);
+  }
   for (const DefaultOn& row : kDefaultsOn) {
     const bool master = row.group == EnhancementGroup::kCpu ? REXCVAR_GET(banjo_cpu_enhancements)
                                                             : REXCVAR_GET(banjo_noncpu_enhancements);
@@ -513,10 +520,11 @@ void LogEnhancements() {
       },
       &hot);
   active += hot.active;
-  REXLOG_INFO("[enhancements] " BANJO_BUILD_FLAVOR "; cpu master {}, non-cpu master {}{} | {} of {} active, {} switched "
+  REXLOG_INFO("[enhancements] " BANJO_BUILD_FLAVOR " (profile={}); cpu master {}, non-cpu master {}{} | {} of {} active, {} switched "
               "on because the toml "
               "does not set them | {} | prewarm threads {} | profiling: CPU sampler {}, GPU per-category marks {} | "
               "shader library: compile-time constants (build-time, docs/enhancements.md)",
+              REXCVAR_GET(profile),
               REXCVAR_GET(banjo_cpu_enhancements) ? "on" : "OFF", REXCVAR_GET(banjo_noncpu_enhancements) ? "on" : "OFF",
               REXCVAR_GET(banjo_cpu_verify) ? ", VERIFY (every self-check on every use)" : "", active,
               std::size(rows) + hot.total, g_defaulted_on, line, REXCVAR_GET(banjo_prewarm_threads),

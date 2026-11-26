@@ -13,6 +13,7 @@
 #include <rex/cvar.h>
 #include <rex/filesystem/devices/host_path_device.h>
 #include <rex/filesystem/devices/null_device.h>
+#include <rex/filesystem/devices/stfs_container_device.h>
 #include <rex/filesystem/vfs.h>
 #include <rex/logging.h>
 #include <rex/perf/counter.h>
@@ -24,9 +25,15 @@
 #include <rex/system/kernel_state.h>
 #include <rex/system/function_dispatcher.h>
 #include <rex/system/user_module.h>
+#include <rex/system/xex_module.h>
 #include <rex/system/xmemory.h>
 #include <rex/system/xthread.h>
 #include <rex/thread.h>
+
+#include <algorithm>
+#include <cstring>
+#include <fstream>
+#include <vector>
 
 REXCVAR_DEFINE_STRING(game_data_root, "", "Runtime", "Override game data path");
 REXCVAR_DEFINE_STRING(user_data_root, "", "Runtime", "Override user data path");
@@ -331,19 +338,83 @@ bool Runtime::SetupVfs() {
   file_system_->RegisterSymbolicLink("d:", mount_path);
   REXSYS_DEBUG("  Registered symbolic links: game:, d:");
 
-  // Mount update_data_root as update:\ if provided
+  // Mount update_data_root as update:\ if provided (extracted folder OR raw STFS TU package(s))
   if (!update_data_root_.empty()) {
-    auto abs_update_root = std::filesystem::absolute(update_data_root_);
-    if (std::filesystem::exists(abs_update_root)) {
+    std::error_code ec;
+    auto abs_update_root = std::filesystem::absolute(update_data_root_, ec);
+    if (std::filesystem::exists(abs_update_root, ec)) {
       auto update_mount = "\\Device\\Harddisk0\\PartitionUpdate";
-      auto update_device =
-          std::make_unique<rex::filesystem::HostPathDevice>(update_mount, abs_update_root, true);
-      if (update_device->Initialize() && file_system_->RegisterDevice(std::move(update_device))) {
-        file_system_->RegisterSymbolicLink("update:", update_mount);
+      const bool has_extracted =
+          std::filesystem::is_directory(abs_update_root, ec) &&
+          (std::filesystem::is_regular_file(abs_update_root / "default.xexp", ec) ||
+           std::filesystem::is_regular_file(abs_update_root / "DEFAULT.XEXP", ec));
+      if (has_extracted) {
+        auto update_device =
+            std::make_unique<rex::filesystem::HostPathDevice>(update_mount, abs_update_root, true);
+        if (update_device->Initialize() && file_system_->RegisterDevice(std::move(update_device))) {
+          file_system_->RegisterSymbolicLink("update:", update_mount);
 #if defined(__SWITCH__)
-        rex::filesystem::SetReadOnlyGameRoot(abs_update_root);  // port 203: a read-only device's files
+          rex::filesystem::SetReadOnlyGameRoot(abs_update_root);  // port 203: a read-only device's files
 #endif
-        REXSYS_DEBUG("  Mounted {} at update:", abs_update_root.string());
+          REXSYS_INFO("[update] Mounted extracted update folder {} at update:", abs_update_root.string());
+        }
+      } else {
+        uint32_t base_title_id = 0;
+        uint32_t base_media_id = 0;
+        std::filesystem::path base_xex = abs_game_root / "default.xex";
+        if (!std::filesystem::is_regular_file(base_xex, ec)) {
+          base_xex = abs_game_root / "DEFAULT.XEX";
+        }
+        if (std::filesystem::is_regular_file(base_xex, ec)) {
+          std::ifstream xex_in(base_xex, std::ios::binary);
+          std::vector<uint8_t> hdr_buf(64 * 1024);
+          xex_in.read(reinterpret_cast<char*>(hdr_buf.data()), std::streamsize(hdr_buf.size()));
+          const auto got = size_t(xex_in.gcount());
+          if (got >= sizeof(xex2_header) && std::memcmp(hdr_buf.data(), "XEX2", 4) == 0) {
+            const auto* xhdr = reinterpret_cast<const xex2_header*>(hdr_buf.data());
+            if (xhdr->header_size <= got) {
+              xex2_opt_execution_info* exec_info = nullptr;
+              if (runtime::XexModule::GetOptHeader(xhdr, XEX_HEADER_EXECUTION_INFO, &exec_info) &&
+                  exec_info) {
+                base_title_id = uint32_t(exec_info->title_id);
+                base_media_id = uint32_t(exec_info->media_id);
+              }
+            }
+          }
+        }
+        std::vector<std::filesystem::path> candidates;
+        if (std::filesystem::is_regular_file(abs_update_root, ec)) {
+          candidates.push_back(abs_update_root);
+        } else if (std::filesystem::is_directory(abs_update_root, ec)) {
+          for (std::filesystem::recursive_directory_iterator it(abs_update_root, ec), end;
+               it != end && !ec; it.increment(ec)) {
+            if (it->is_regular_file(ec)) {
+              candidates.push_back(it->path());
+            }
+          }
+          std::sort(candidates.begin(), candidates.end());
+        }
+        for (const auto& candidate : candidates) {
+          auto hdr = rex::filesystem::StfsContainerDevice::ReadPackageHeader(candidate);
+          if (!hdr) continue;
+          const uint32_t content_type =
+              static_cast<uint32_t>(static_cast<filesystem::XContentType>(hdr->metadata.content_type));
+          if (content_type != 0x000B0000u) continue;
+          const uint32_t pkg_tid = uint32_t(hdr->metadata.execution_info.title_id);
+          const uint32_t pkg_mid = uint32_t(hdr->metadata.execution_info.media_id);
+          if ((base_title_id && pkg_tid != base_title_id) || (base_media_id && pkg_mid != base_media_id)) {
+            REXSYS_WARN("[update] Skipping mismatched STFS Title Update '{}' (TitleID {:08X}, MediaID {:08X} != base {:08X}, {:08X})",
+                        candidate.string(), pkg_tid, pkg_mid, base_title_id, base_media_id);
+            continue;
+          }
+          auto update_device = std::make_unique<rex::filesystem::StfsContainerDevice>(update_mount, candidate);
+          if (update_device->Initialize() && file_system_->RegisterDevice(std::move(update_device))) {
+            file_system_->RegisterSymbolicLink("update:", update_mount);
+            REXSYS_INFO("[update] Mounted STFS Title Update '{}' (TitleID {:08X}, MediaID {:08X}) in place at update:",
+                        candidate.string(), pkg_tid, pkg_mid);
+            break;
+          }
+        }
       }
     }
   }

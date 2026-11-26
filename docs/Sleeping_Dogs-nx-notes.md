@@ -42,3 +42,22 @@
 ## 5. PC Vulkan Verification & Guest Memory Layout (`BUG-005`)
 - **Physical vs Virtual Heap Split:** Sleeping Dogs reserves ~`487 MiB` of Xbox 360's `512 MiB` physical heap (`heaps_.physical`) before `Direct3D_CreateDevice`, leaving ~`24.5 MiB` for D3D/XMA/STFS. Moved `records::Init()` (`kHeapSize = 4 MiB`) and `VerticesScratch` (`draw.cpp`) to `AllocVirtualBlock` (`heaps_.v40000000`) and reduced `kRingSinkSize` to `1 MiB` (`device.cpp`).
 - **PC Boot (`boot2`, 75s visible Vulkan on AMD Radeon RX 6600):** Zero `[error]` lines, zero shader misses (`shader_capture/` empty across all `19,423` shaders), TU1 XEX delta applied (`0.0.0.12 -> 0.0.1.12`), all 26 raw STFS `LIVE` DLC containers mounted in-place (`W:/dlc`), audio streaming active (`0` silence after startup interval), `59.71–59.98 fps` steady (`mean 16.67–16.69 ms`, GPU `2.91–2.99 ms`), and 14 `1280x720` PNG captures verified (`United Front Games` -> `SLEEPING DOGS PRESS START` -> `Square Enix`).
+- **UI & Opening Cutscenes (`pc_mainmenu_rawtu`, `pc_rawtu_nodlc`, `pc_wrong_mediaid_tu`, `pc_newgame_cutscene`, `pc_cg13_play`):**
+  - Verified raw STFS TU1 (`tu0000000c_00000000`) in-place mounting (`0.0.0.12 -> 0.0.1.12`), mismatched SKU/MediaID TU skipping, unpatched-base guard (`BUG-001`), `profile = "safe"`, `Game Scenario` (Main Story, *Nightmare in North Point*, *Year of the Snake*), and 3D Harbor Deal cutscenes at `59.95 fps`, `1,951` Vulkan pipelines (`pipeline_list.bin` `550,490` B), `0` shader misses, stereo audio (`FL/FR` only).
+  - `cg13_census` (`pc_cg13_play`): `27,546` flush-mode switches/s saved, only 4 scalar denormal sites (`vmaddfp` / `lfs`, 0 divisions/normalizations) -> `BLUR_FPCR_ONE_MODE=ON` confirmed safe.
+
+---
+
+## 6. Milestone 3 — Switch `deko3d`-Only Build (`-DREXGLUE_SWITCH_NVK=OFF`)
+- **Deko3D Shaders & Precompiled Cache:**
+  - `tools/switch_shaders.ps1`: `19,423/19,423` shaders translated (`9,724` VS + `9,699` PS, `0` failed, 48 `deko3d_glsl_opt` passes).
+  - `tools/renut_release_shaders.py`: packaged dictionary-compressed in-memory GLSL (`app/out/renut_switch_release/sd/deko3d_glsl.bin`, `35,315,576` B) with `BANJO_RENUT_RELEASE_SHADERS=ON`.
+  - `tools/deko3d_variant_cache.py`: precompiled `912` pipeline shader variants from PC `pipeline_list.bin` into `out/deko3d_shaders/deko3d_shaders.bin` (`6,824,408` B, `0` failed).
+- **Switch SDK & Shader Build Fixes:**
+  - `rectangle_list_gs.hlsl` (`BUG-006`): rewrote `EmitRectangle`/`Opposite` using direct `input[idx]` macro expansion (`EMIT_CORNER`/`EMIT_OPPOSITE`/`EMIT_RECT`) so `uam` (`gs_6_0`) compiles within Tegra X1 limits alongside `SV_ClipDistance0`.
+  - Optional `libopus` (`REX_HAS_LIBOPUS` in `sdk/src/filesystem/CMakeLists.txt`, `opus_decoder.cpp`, `xmo_opus.cpp`) when `switch-libopus` is absent (`Sleeping Dogs` uses Wwise `.pck`/`.xma`).
+  - Replaced `std::aligned_alloc` with `memalign` (`<malloc.h>`) in `switch_audio_system.cpp` and `blur_small_alloc.cpp`, and `flockfile`/`funlockfile` with `_flockfile`/`_funlockfile` (`<sys/stdio.h>`) in `switch_crash_hooks.c`.
+  - Wired `RexCrashCurrentGuestBacktrace` (`sdk/src/system/thread_state.cpp`, `sdk/src/core/exception_handler_switch.cpp`) and `REX_SWITCH_FALLBACK_EXE` log-dir fallback in `RexSwitchInitLogDir`.
+- **NRO Metadata & Symbols (`deko3d`-Only):**
+  - Built `app/out/switch/renut.nro` with `-DREXGLUE_SWITCH_NVK=OFF`, `BLUR_FPCR_ONE_MODE=ON`, `SASRT_HOT_IN_PLACE=ON`, `BANJO_RENUT_RELEASE_SHADERS=ON`.
+  - Embedded `ASET` NACP Title `"Sleeping Dogs"`, Author `"Bánh Mì"`, Version `"1.0.0"`, `256x256` baseline JPEG icon (`28,744` B), `dkDeviceCreate`/`dkQueueSubmitCommands` present, `0` NVK/Nouveau symbols.
