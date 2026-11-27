@@ -456,11 +456,15 @@ namespace plume {
         case RenderFormat::R16G16B16A16_SNORM: size = DkVtxAttribSize_4x16; type = DkVtxAttribType_Snorm; return true;
         case RenderFormat::R16G16B16A16_UINT: size = DkVtxAttribSize_4x16; type = DkVtxAttribType_Uint; return true;
         case RenderFormat::R16G16B16A16_SINT: size = DkVtxAttribSize_4x16; type = DkVtxAttribType_Sint; return true;
+        case RenderFormat::R16G16B16A16_USCALED: size = DkVtxAttribSize_4x16; type = DkVtxAttribType_Uscaled; return true;
+        case RenderFormat::R16G16B16A16_SSCALED: size = DkVtxAttribSize_4x16; type = DkVtxAttribType_Sscaled; return true;
         case RenderFormat::R16G16_FLOAT: size = DkVtxAttribSize_2x16; type = DkVtxAttribType_Float; return true;
         case RenderFormat::R16G16_UNORM: size = DkVtxAttribSize_2x16; type = DkVtxAttribType_Unorm; return true;
         case RenderFormat::R16G16_SNORM: size = DkVtxAttribSize_2x16; type = DkVtxAttribType_Snorm; return true;
         case RenderFormat::R16G16_UINT: size = DkVtxAttribSize_2x16; type = DkVtxAttribType_Uint; return true;
         case RenderFormat::R16G16_SINT: size = DkVtxAttribSize_2x16; type = DkVtxAttribType_Sint; return true;
+        case RenderFormat::R16G16_USCALED: size = DkVtxAttribSize_2x16; type = DkVtxAttribType_Uscaled; return true;
+        case RenderFormat::R16G16_SSCALED: size = DkVtxAttribSize_2x16; type = DkVtxAttribType_Sscaled; return true;
         case RenderFormat::R16_FLOAT: size = DkVtxAttribSize_1x16; type = DkVtxAttribType_Float; return true;
         case RenderFormat::R16_UNORM: size = DkVtxAttribSize_1x16; type = DkVtxAttribType_Unorm; return true;
         case RenderFormat::R16_SNORM: size = DkVtxAttribSize_1x16; type = DkVtxAttribType_Snorm; return true;
@@ -470,6 +474,8 @@ namespace plume {
         case RenderFormat::R8G8B8A8_SNORM: size = DkVtxAttribSize_4x8; type = DkVtxAttribType_Snorm; return true;
         case RenderFormat::R8G8B8A8_UINT: size = DkVtxAttribSize_4x8; type = DkVtxAttribType_Uint; return true;
         case RenderFormat::R8G8B8A8_SINT: size = DkVtxAttribSize_4x8; type = DkVtxAttribType_Sint; return true;
+        case RenderFormat::R8G8B8A8_USCALED: size = DkVtxAttribSize_4x8; type = DkVtxAttribType_Uscaled; return true;
+        case RenderFormat::R8G8B8A8_SSCALED: size = DkVtxAttribSize_4x8; type = DkVtxAttribType_Sscaled; return true;
         case RenderFormat::B8G8R8A8_UNORM: size = DkVtxAttribSize_4x8; type = DkVtxAttribType_Unorm; bgra = true; return true;
         case RenderFormat::R8G8_UNORM: size = DkVtxAttribSize_2x8; type = DkVtxAttribType_Unorm; return true;
         case RenderFormat::R8G8_SNORM: size = DkVtxAttribSize_2x8; type = DkVtxAttribType_Snorm; return true;
@@ -479,6 +485,10 @@ namespace plume {
         case RenderFormat::R8_SNORM: size = DkVtxAttribSize_1x8; type = DkVtxAttribType_Snorm; return true;
         case RenderFormat::R8_UINT: size = DkVtxAttribSize_1x8; type = DkVtxAttribType_Uint; return true;
         case RenderFormat::R8_SINT: size = DkVtxAttribSize_1x8; type = DkVtxAttribType_Sint; return true;
+        case RenderFormat::R10G10B10A2_UNORM: size = DkVtxAttribSize_10_10_10_2; type = DkVtxAttribType_Unorm; return true;
+        case RenderFormat::R10G10B10A2_SNORM: size = DkVtxAttribSize_10_10_10_2; type = DkVtxAttribType_Snorm; return true;
+        case RenderFormat::R10G10B10A2_USCALED: size = DkVtxAttribSize_10_10_10_2; type = DkVtxAttribType_Uscaled; return true;
+        case RenderFormat::R10G10B10A2_SSCALED: size = DkVtxAttribSize_10_10_10_2; type = DkVtxAttribType_Sscaled; return true;
         default: return false;
         }
     }

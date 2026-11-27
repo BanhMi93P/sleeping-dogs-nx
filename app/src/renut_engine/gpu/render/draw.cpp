@@ -2043,6 +2043,8 @@ struct CachedStream {
   uint64_t whole_seen =
       UINT64_MAX;    // banjo-nx (2026-10-26, stage 2): g_flush_serial its whole
                      // range was clean from
+  uint64_t whole_looked =
+      UINT64_MAX;    // Sleeping_Dogs-nx: g_flush_serial last found not ready (once per interval)
   uint64_t hash = 0; // guest bytes at the last conversion, or of the copy
   u32 stable = 0;    // flushes in a row that converted the same bytes
   u32 drops = 0;     // copies dropped because the guest bytes changed
@@ -2187,7 +2189,7 @@ struct IntervalHash {
   uint64_t serial = UINT64_MAX;
   uint64_t hash = 0;
 };
-IntervalHash g_interval_hashes[4096];
+IntervalHash g_interval_hashes[16384];
 
 // banjo-nx (2026-10-19, CPU proposal 1, banjo_renut_store_cards): the store
 // cards (rex/system/xmemory.h, tools/store_cards.py). Every guest store outside
@@ -2503,7 +2505,7 @@ bool QueuedStillHeld(QueuedStream &q) {
 uint64_t ExactHash(const void *data, size_t size) {
   const uintptr_t k = (reinterpret_cast<uintptr_t>(data) >> 4) ^
                       (uintptr_t(size) * 0x9E3779B1u);
-  IntervalHash &e = g_interval_hashes[(k ^ (k >> 12)) & 4095];
+  IntervalHash &e = g_interval_hashes[(k ^ (k >> 14)) & 16383];
   if (e.serial == g_flush_serial && e.data == data && e.size == size) {
     banjo::renut_gpu::CountExactMemoHit(size);
     return e.hash;
@@ -6819,6 +6821,8 @@ struct IndexKeyHash {
 struct CachedIndices {
   uint64_t whole_seen =
       UINT64_MAX; // banjo-nx (2026-10-26, stage 2): as CachedStream's
+  uint64_t whole_looked =
+      UINT64_MAX; // Sleeping_Dogs-nx: g_flush_serial last found not ready (once per interval)
   uint64_t hash = 0;
   u32 stable = 0; // frames in a row the range hashed the same
   u32 drops = 0;  // copies dropped because the guest range changed
@@ -7664,6 +7668,7 @@ bool ProveStreamCopy(const StreamKey &key, CachedStream &c) {
         c.stable = 0;
         c.checked_frame = UINT64_MAX;
         c.whole_seen = UINT64_MAX;
+        c.whole_looked = UINT64_MAX;
         c.dynamic = ++c.drops >= kMaxCacheDrops;
         return false;
       }
@@ -7694,6 +7699,7 @@ bool ProveIndexCopy(const IndexKey &key, CachedIndices &c) {
         c.stable = 0;
         c.checked_frame = UINT64_MAX;
         c.whole_seen = UINT64_MAX;
+        c.whole_looked = UINT64_MAX;
         c.dynamic = ++c.drops >= kMaxCacheDrops;
         return false;
       }
@@ -7968,8 +7974,12 @@ CachedStream *WholeStreamCopy(const StreamKey &key,
   if (c.dynamic || !banjo::renut_gpu::StoreCardsOn() ||
       !banjo::renut_gpu::ExactStreamsOn())
     return WholeMiss<CachedStream>(kWhyStreamDynamic);
-  if (!WholeRangeHeld(key.guest, size_t(key.count) * key.stride, c.whole_seen))
+  if (c.whole_looked == g_flush_serial)
     return WholeMiss<CachedStream>(kWhyStreamWritten);
+  if (!WholeRangeHeld(key.guest, size_t(key.count) * key.stride, c.whole_seen)) {
+    c.whole_looked = g_flush_serial;
+    return WholeMiss<CachedStream>(kWhyStreamWritten);
+  }
   const u32 bytes = key.count * hs.host_stride;
   if (!WholeCopyFits(bytes)) {
     ++g_stream_cache_refused;
@@ -8013,9 +8023,13 @@ CachedIndices *WholeIndexCopy(const IndexKey &key) {
   if (c.dynamic || !banjo::renut_gpu::StoreCardsOn() ||
       !banjo::renut_gpu::ExactStreamsOn())
     return WholeMiss<CachedIndices>(kWhyIndexDynamic);
-  const size_t guest_bytes = size_t(key.count) * (key.is32 ? 4 : 2);
-  if (!WholeRangeHeld(key.src, guest_bytes, c.whole_seen))
+  if (c.whole_looked == g_flush_serial)
     return WholeMiss<CachedIndices>(kWhyIndexWritten);
+  const size_t guest_bytes = size_t(key.count) * (key.is32 ? 4 : 2);
+  if (!WholeRangeHeld(key.src, guest_bytes, c.whole_seen)) {
+    c.whole_looked = g_flush_serial;
+    return WholeMiss<CachedIndices>(kWhyIndexWritten);
+  }
   const u32 bytes = u32(guest_bytes);
   if (!WholeCopyFits(bytes)) {
     ++g_stream_cache_refused;
@@ -8228,6 +8242,7 @@ template <class C> bool ProveCopyRange(const u8 *guest, size_t bytes, C &c) {
       c.stable = 0;
       c.checked_frame = UINT64_MAX;
       c.whole_seen = UINT64_MAX;
+      c.whole_looked = UINT64_MAX;
       c.dynamic = ++c.drops >= kMaxCacheDrops;
       return false;
     }
@@ -21434,7 +21449,7 @@ bool StripHandOverEligibleLocked(const HostSurface *s, const HostTexture *d,
                                  u32 slice, u32 z, u32 dest_level,
                                  int exp_bias, bool words) {
   if (!IsDeko3D() || !banjo::renut_gpu::StripHandOverOn() || slice != 0 ||
-      z != 0 || dest_level != 0 || exp_bias != 0 || words)
+      z != 0 || dest_level != 0 || exp_bias != 0 || (words && (!s || !s->depth)))
     return false;
   if (!s || !d || !s->texture ||
       s->samples != plume::RenderSampleCount::COUNT_1 ||
@@ -21468,6 +21483,7 @@ bool TryStripResolveLocked(HostSurface *surface, HostTexture *dest,
       src.y1 == surface->pending_strip.src[3] &&
       src.y2 == int32_t(surface->height) && dest_x == 0 &&
       dest_y == src.y1) {
+    const bool use_words = surface->pending_strip.words || words;
     surface->pending_strip = {};
     if (dest->strip_pending_sources)
       --dest->strip_pending_sources;
@@ -21475,10 +21491,15 @@ bool TryStripResolveLocked(HostSurface *surface, HostTexture *dest,
       EraseStripPendingSurfaceLocked(surface);
     const ClearRect whole_src{0, 0, int32_t(surface->width),
                               int32_t(surface->height)};
-    if (HandOverResolveLocked(surface, dest, whole_src, 0, 0, false)) {
+    if (HandOverResolveLocked(surface, dest, whole_src, 0, 0, use_words) ||
+        (surface->depth && use_words &&
+         ResolveDepth(surface, dest, whole_src, 0, 0, true))) {
       dest->resolve_signature =
           ResolveSignature(surface, whole_src, 0, 0, 0, 0);
-      dest->words_current = false;
+      dest->words_current = use_words;
+      if (use_words && !dest->words_wanted &&
+          dest->words_probe < kDepthWordsProbe)
+        ++dest->words_probe;
       dest->last_source_generation = surface->generation;
       dest->last_source_writes = surface->writes;
       dest->last_src[0] = whole_src.x1;

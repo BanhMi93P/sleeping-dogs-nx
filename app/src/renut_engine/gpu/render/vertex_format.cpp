@@ -155,16 +155,33 @@ plume::RenderFormat PassthroughFormat(const DeclType &type, const FormatInfo &in
   case k16_16_Float: return native ? F::R16G16_FLOAT : F::UNKNOWN;
   case k16_16_16_16_Float: return native ? F::R16G16B16A16_FLOAT : F::UNKNOWN;
   case k16_16:
-    if (!native || type.is_integer)
+    if (!native)
       return F::UNKNOWN;
+    if (type.is_integer)
+#if defined(PLUME_DEKO3D)
+      return type.is_signed ? F::R16G16_SSCALED : F::R16G16_USCALED;
+#else
+      return F::UNKNOWN;
+#endif
     return type.is_signed ? F::R16G16_SNORM : F::R16G16_UNORM;
   case k16_16_16_16:
-    if (!native || type.is_integer)
+    if (!native)
       return F::UNKNOWN;
+    if (type.is_integer)
+#if defined(PLUME_DEKO3D)
+      return type.is_signed ? F::R16G16B16A16_SSCALED : F::R16G16B16A16_USCALED;
+#else
+      return F::UNKNOWN;
+#endif
     return type.is_signed ? F::R16G16B16A16_SNORM : F::R16G16B16A16_UNORM;
   case k8_8_8_8:
-    if (type.is_integer)
+    if (type.is_integer) {
+#if defined(PLUME_DEKO3D)
+      if (native)
+        return type.is_signed ? F::R8G8B8A8_SSCALED : F::R8G8B8A8_USCALED;
+#endif
       return F::UNKNOWN;
+    }
     if (native)
       return type.is_signed ? F::R8G8B8A8_SNORM : F::R8G8B8A8_UNORM;
     // D3DCOLOR: ZYXW over the swapped word is exactly BGRA.
@@ -172,7 +189,15 @@ plume::RenderFormat PassthroughFormat(const DeclType &type, const FormatInfo &in
         type.swizzle[3] == 3)
       return F::B8G8R8A8_UNORM;
     return F::UNKNOWN;
-  default:  // 2_10_10_10 and 10/11-bit formats have no plume equivalent
+#if defined(PLUME_DEKO3D)
+  case k2_10_10_10:
+    if (!native)
+      return F::UNKNOWN;
+    if (type.is_integer)
+      return type.is_signed ? F::R10G10B10A2_SSCALED : F::R10G10B10A2_USCALED;
+    return type.is_signed ? F::R10G10B10A2_SNORM : F::R10G10B10A2_UNORM;
+#endif
+  default:  // k10_11_11, k11_11_10, and 32-bit int formats stay on CPU ExpandElement
     return F::UNKNOWN;
   }
 }

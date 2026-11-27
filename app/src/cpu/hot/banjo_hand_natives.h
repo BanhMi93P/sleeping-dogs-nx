@@ -73,7 +73,8 @@ enum : uint32_t {
   kAudioFilter = 4,
   kXAudioMix = 5,
   kExp = 6,
-  kNatives = 7
+  kSdSkin = 7,
+  kNatives = 8
 };
 extern uint8_t g_state[kNatives];
 uint8_t Init(uint32_t which);
@@ -829,5 +830,604 @@ template <class S>
 
 }  // namespace n_rex_XAudioMixFrameBufferChannel
 
+// Sleeping Dogs: pure-leaf VMX128 mesh vertex skinners (sub_826E9410, 25.8% Game Thread CPU; sub_826E9CF8, 11.4%).
+// Each reads a 60-byte SkinJob at ctx.r5:
+//   +0  out_verts     (16B * vertex_count, 16B aligned)
+//   +4  in_verts      (16B * vertex_count, 16B aligned)
+//   +8  weights_idx   (8B * vertex_count)
+//   +16 qst_bones     (48B per unique bone, 16B aligned)
+//   +20 bone_count    (uint16_t)
+//   +24 in_extra      (8B * vertex_count, sub_826E9CF8 morph deltas only)
+//   +36 vertex_count  (uint32_t)
+//   +40 tan_buf       (optional 32B per bone SH/ambient table, 16B aligned, 0 if absent)
+//   +52 bind_matrices (64B per unique bone, 16B aligned)
+//   +56 bone_remap    (uint8_t[bone_count], 0xFF -> identity)
+// Keeps the exact QST*bind matrix order, vertex FMA/VRSQRTEFP/clamp/round-to-even/saturate/pack semantics and
+// zero guest register writes (matches f_sub_826E9410 / f_sub_826E9CF8 byte-for-byte in host difftests).
+namespace sd_skin {
+
+struct alignas(16) Vec4 {
+#if defined(__aarch64__)
+  float32x4_t v;
+#else
+  float f[4];
+#endif
+};
+
+[[gnu::always_inline]] inline Vec4 VZero() {
+#if defined(__aarch64__)
+  return {vdupq_n_f32(0.0f)};
+#else
+  return {{0.0f, 0.0f, 0.0f, 0.0f}};
+#endif
+}
+
+[[gnu::always_inline]] inline Vec4 VSet(float x, float y, float z, float w) {
+#if defined(__aarch64__)
+  const float a[4] = {x, y, z, w};
+  return {vld1q_f32(a)};
+#else
+  return {{x, y, z, w}};
+#endif
+}
+
+[[gnu::always_inline]] inline Vec4 VSplat(float x) {
+#if defined(__aarch64__)
+  return {vdupq_n_f32(x)};
+#else
+  return {{x, x, x, x}};
+#endif
+}
+
+[[gnu::always_inline]] inline uint32_t ReadBE32(const uint8_t* p) {
+  uint32_t v;
+  std::memcpy(&v, p, 4);
+  return __builtin_bswap32(v);
+}
+
+[[gnu::always_inline]] inline uint16_t ReadBE16(const uint8_t* p) {
+  uint16_t v;
+  std::memcpy(&v, p, 2);
+  return __builtin_bswap16(v);
+}
+
+[[gnu::always_inline]] inline Vec4 LoadBE4(const uint8_t* p) {
+#if defined(__aarch64__)
+  return {vreinterpretq_f32_u8(vrev32q_u8(vld1q_u8(p)))};
+#else
+  Vec4 r;
+  for (int i = 0; i < 4; ++i) {
+    uint32_t u = ReadBE32(p + 4 * i);
+    std::memcpy(&r.f[i], &u, 4);
+  }
+  return r;
+#endif
+}
+
+[[gnu::always_inline]] inline Vec4 VAdd(Vec4 a, Vec4 b) {
+#if defined(__aarch64__)
+  return {vaddq_f32(a.v, b.v)};
+#else
+  return {{a.f[0] + b.f[0], a.f[1] + b.f[1], a.f[2] + b.f[2], a.f[3] + b.f[3]}};
+#endif
+}
+
+[[gnu::always_inline]] inline Vec4 VSub(Vec4 a, Vec4 b) {
+#if defined(__aarch64__)
+  return {vsubq_f32(a.v, b.v)};
+#else
+  return {{a.f[0] - b.f[0], a.f[1] - b.f[1], a.f[2] - b.f[2], a.f[3] - b.f[3]}};
+#endif
+}
+
+[[gnu::always_inline]] inline Vec4 VMul(Vec4 a, Vec4 b) {
+#if defined(__aarch64__)
+  return {vmulq_f32(a.v, b.v)};
+#else
+  return {{a.f[0] * b.f[0], a.f[1] * b.f[1], a.f[2] * b.f[2], a.f[3] * b.f[3]}};
+#endif
+}
+
+[[gnu::always_inline]] inline Vec4 VMadd(Vec4 a, Vec4 b, Vec4 c) {
+#if defined(__aarch64__) && defined(REX_VMX_FUSED_MADD)
+  return {vfmaq_f32(c.v, a.v, b.v)};
+#elif defined(__aarch64__)
+  return {vaddq_f32(vmulq_f32(a.v, b.v), c.v)};
+#else
+  return {{a.f[0] * b.f[0] + c.f[0], a.f[1] * b.f[1] + c.f[1], a.f[2] * b.f[2] + c.f[2], a.f[3] * b.f[3] + c.f[3]}};
+#endif
+}
+
+[[gnu::always_inline]] inline Vec4 VNmsub(Vec4 a, Vec4 b, Vec4 c) {
+#if defined(__aarch64__) && defined(REX_VMX_FUSED_MADD)
+  return {vnegq_f32(vfmaq_f32(vnegq_f32(c.v), a.v, b.v))};
+#elif defined(__aarch64__)
+  const uint32x4_t s = vdupq_n_u32(0x80000000u);
+  return {vreinterpretq_f32_u32(veorq_u32(vreinterpretq_u32_f32(vsubq_f32(vmulq_f32(a.v, b.v), c.v)), s))};
+#else
+  Vec4 r;
+  for (int i = 0; i < 4; ++i) {
+    float v = a.f[i] * b.f[i] - c.f[i];
+    uint32_t u;
+    std::memcpy(&u, &v, 4);
+    u ^= 0x80000000u;
+    std::memcpy(&r.f[i], &u, 4);
+  }
+  return r;
+#endif
+}
+
+[[gnu::always_inline]] inline Vec4 VRsqrte(Vec4 x) {
+#if defined(__aarch64__) && defined(REX_VMX_FAST_ESTIMATES)
+  const float32x4_t e0 = vrsqrteq_f32(x.v);
+  float32x4_t e = vmulq_f32(e0, vrsqrtsq_f32(vmulq_f32(x.v, e0), e0));
+  e = vmulq_f32(e, vrsqrtsq_f32(vmulq_f32(x.v, e), e));
+  const uint32x4_t special =
+      vorrq_u32(vceqq_f32(e0, vdupq_n_f32(0.0f)), vceqq_f32(vabsq_f32(e0), vdupq_n_f32(__builtin_inff())));
+  return {vbslq_f32(special, e0, e)};
+#else
+  Vec4 r;
+  for (int i = 0; i < 4; ++i) r.f[i] = 1.0f / std::sqrt(x.f[i]);
+  return r;
+#endif
+}
+
+// 3-component dot product matching renut's lane sum order: ((p[0] + p[1]) + (p[2] + 0)) or (p[2] + (p[1] + p[0]))
+// In renut LE order, BE X=lane3, Y=lane2, Z=lane1, W=lane0:
+// simde_mm_dp_ps & rex_dp_ps_ both add (lane0 + lane1) + (lane2 + lane3) = pZ + (pY + pX).
+[[gnu::always_inline]] inline float Dp3Scalar(Vec4 a, Vec4 b) {
+#if defined(__aarch64__)
+  const float32x4_t p = vmulq_f32(a.v, b.v);
+  return vgetq_lane_f32(p, 2) + (vgetq_lane_f32(p, 1) + vgetq_lane_f32(p, 0));
+#else
+  return (a.f[2] * b.f[2]) + (a.f[1] * b.f[1] + a.f[0] * b.f[0]);
+#endif
+}
+
+[[gnu::always_inline]] inline Vec4 VClampSignedUnit(Vec4 v) {
+#if defined(__aarch64__)
+#if defined(REX_NX_VMINMAX_FAST)
+  return {vminq_f32(vmaxq_f32(v.v, vdupq_n_f32(-1.0f)), vdupq_n_f32(1.0f))};
+#else
+  const float32x4_t lo = vdupq_n_f32(-1.0f), hi = vdupq_n_f32(1.0f);
+  const float32x4_t a = vbslq_f32(vcgtq_f32(v.v, lo), v.v, lo);
+  return {vbslq_f32(vcltq_f32(a, hi), a, hi)};
+#endif
+#else
+  Vec4 r;
+  for (int i = 0; i < 4; ++i) {
+    float a = (v.f[i] > -1.0f) ? v.f[i] : -1.0f;
+    r.f[i] = (a < 1.0f) ? a : 1.0f;
+  }
+  return r;
+#endif
+}
+
+[[gnu::always_inline]] inline Vec4 VRoundEven(Vec4 v) {
+#if defined(__aarch64__)
+  return {vrndnq_f32(v.v)};
+#else
+  simde__m128 m = simde_mm_round_ps(simde_mm_loadu_ps(v.f), SIMDE_MM_FROUND_TO_NEAREST_INT | SIMDE_MM_FROUND_NO_EXC);
+  Vec4 r;
+  simde_mm_storeu_ps(r.f, m);
+  return r;
+#endif
+}
+
+[[gnu::always_inline]] inline float ScaleConst(uint32_t bits) {
+  float f;
+  std::memcpy(&f, &bits, 4);
+  return f;
+}
+
+template <int kLane>
+[[gnu::always_inline]] inline Vec4 VMulLane(Vec4 acc, Vec4 m, Vec4 src) {
+#if defined(__aarch64__) && defined(REX_VMX_FUSED_MADD)
+  return {vfmaq_laneq_f32(acc.v, m.v, src.v, kLane)};
+#elif defined(__aarch64__)
+  return {vaddq_f32(vmulq_laneq_f32(m.v, src.v, kLane), acc.v)};
+#else
+  return VMadd(m, VSplat(src.f[kLane]), acc);
+#endif
+}
+
+template <int kLane>
+[[gnu::always_inline]] inline Vec4 VMulLaneFirst(Vec4 m, Vec4 src) {
+#if defined(__aarch64__) && defined(REX_VMX_FUSED_MADD)
+  return {vfmaq_laneq_f32(vdupq_n_f32(0.0f), m.v, src.v, kLane)};
+#elif defined(__aarch64__)
+  return {vaddq_f32(vmulq_laneq_f32(m.v, src.v, kLane), vdupq_n_f32(0.0f))};
+#else
+  return VMadd(m, VSplat(src.f[kLane]), VZero());
+#endif
+}
+
+struct alignas(16) BoneMat {
+  Vec4 r[4];
+};
+
+[[gnu::always_inline]] inline void BuildBonePalette(const uint8_t* base, uint32_t qst_bones, uint32_t bind_matrices,
+                                                    uint32_t bone_remap, uint32_t bone_count, BoneMat* out) {
+  const uint8_t* qst = base + qst_bones;
+  const uint8_t* bind = base + bind_matrices;
+  const uint8_t* remap = base + bone_remap;
+  for (uint32_t i = 0; i < bone_count; ++i) {
+    const uint32_t idx = remap[i];
+    if (idx == 0xFFu) {
+      out[i].r[0] = VSet(1.0f, 0.0f, 0.0f, 0.0f);
+      out[i].r[1] = VSet(0.0f, 1.0f, 0.0f, 0.0f);
+      out[i].r[2] = VSet(0.0f, 0.0f, 1.0f, 0.0f);
+      out[i].r[3] = VSet(0.0f, 0.0f, 0.0f, 1.0f);
+      continue;
+    }
+    const Vec4 t_raw = LoadBE4(qst + idx * 48u);
+    const Vec4 q = LoadBE4(qst + idx * 48u + 16u);
+#if defined(__aarch64__)
+    const float32x4_t twoq = vaddq_f32(q.v, q.v);
+    const float qx = vgetq_lane_f32(q.v, 0), qy = vgetq_lane_f32(q.v, 1), qz = vgetq_lane_f32(q.v, 2),
+                qw = vgetq_lane_f32(q.v, 3);
+    const float32x4_t v6 = {qy, qz, qx, qw};
+    const float32x4_t v8 = {qz, qx, qy, qw};
+    const float32x4_t tq48 = {vgetq_lane_f32(twoq, 1), vgetq_lane_f32(twoq, 2), vgetq_lane_f32(twoq, 0),
+                              vgetq_lane_f32(twoq, 3)};
+    const float32x4_t tq80 = {vgetq_lane_f32(twoq, 2), vgetq_lane_f32(twoq, 0), vgetq_lane_f32(twoq, 1),
+                              vgetq_lane_f32(twoq, 3)};
+    const Vec4 v25 = VMadd({v6}, {twoq}, VZero());
+    const Vec4 v26 = VMadd({tq48}, VSplat(qw), VZero());
+    const Vec4 v27 = VNmsub({v6}, {tq48}, VSplat(1.0f));
+    const Vec4 v10_d = VNmsub({tq80}, VSplat(qw), v25);  // [2xy-2zw, 2yz-2xw, 2zx-2yw, ...]
+    const Vec4 v11_d = VMadd({v8}, {twoq}, v26);         // [2xz+2yw, 2yx+2zw, 2zy+2xw, ...]
+    const Vec4 v13_d = VNmsub({v8}, {tq80}, v27);        // [1-2(yy+zz), 1-2(zz+xx), 1-2(xx+yy), ...]
+    const float d0 = vgetq_lane_f32(v13_d.v, 0), d1 = vgetq_lane_f32(v13_d.v, 1), d2 = vgetq_lane_f32(v13_d.v, 2);
+    const float p0 = vgetq_lane_f32(v11_d.v, 0), p1 = vgetq_lane_f32(v11_d.v, 1), p2 = vgetq_lane_f32(v11_d.v, 2);
+    const float m0 = vgetq_lane_f32(v10_d.v, 0), m1 = vgetq_lane_f32(v10_d.v, 1), m2 = vgetq_lane_f32(v10_d.v, 2);
+    const Vec4 r0 = VSet(d0, p1, m2, 0.0f);
+    const Vec4 r1 = VSet(m0, d1, p2, 0.0f);
+    const Vec4 r2 = VSet(p0, m1, d2, 0.0f);
+    const Vec4 r3 = {vsetq_lane_f32(1.0f, t_raw.v, 3)};
+#else
+    const Vec4 twoq = VAdd(q, q);
+    const float qw = q.f[3];
+    const Vec4 v6 = {{q.f[1], q.f[2], q.f[0], qw}};
+    const Vec4 v8 = {{q.f[2], q.f[0], q.f[1], qw}};
+    const Vec4 tq48 = {{twoq.f[1], twoq.f[2], twoq.f[0], twoq.f[3]}};
+    const Vec4 tq80 = {{twoq.f[2], twoq.f[0], twoq.f[1], twoq.f[3]}};
+    const Vec4 v25 = VMadd(v6, twoq, VZero());
+    const Vec4 v26 = VMadd(tq48, VSplat(qw), VZero());
+    const Vec4 v27 = VNmsub(v6, tq48, VSplat(1.0f));
+    const Vec4 v10_d = VNmsub(tq80, VSplat(qw), v25);
+    const Vec4 v11_d = VMadd(v8, twoq, v26);
+    const Vec4 v13_d = VNmsub(v8, tq80, v27);
+    const Vec4 r0 = {{v13_d.f[0], v11_d.f[1], v10_d.f[2], 0.0f}};
+    const Vec4 r1 = {{v10_d.f[0], v13_d.f[1], v11_d.f[2], 0.0f}};
+    const Vec4 r2 = {{v11_d.f[0], v10_d.f[1], v13_d.f[2], 0.0f}};
+    const Vec4 r3 = {{t_raw.f[0], t_raw.f[1], t_raw.f[2], 1.0f}};
+#endif
+    const uint8_t* bp = bind + idx * 64u;
+    for (int k = 0; k < 4; ++k) {
+      const Vec4 b = LoadBE4(bp + k * 16);
+      Vec4 acc = VMulLaneFirst<0>(r0, b);
+      acc = VMulLane<1>(acc, r1, b);
+      acc = VMulLane<2>(acc, r2, b);
+      acc = VMulLane<3>(acc, r3, b);
+      out[i].r[k] = acc;
+    }
+  }
+}
+
+[[gnu::always_inline]] inline void StoreSkinnedVertex(uint8_t* dst, Vec4 pos, Vec4 nrm, Vec4 tan, float pos_w,
+                                                      float tan_w_sgn) {
+#if defined(__aarch64__)
+  const float32x4_t pv = vsetq_lane_f32(pos_w, pos.v, 3);
+  const int32x4_t ps32 = vcvtq_s32_f32(vmulq_n_f32(pv, 4096.0f));
+  const int16x4_t ps16 = vqmovn_s32(ps32);
+  const Vec4 nc = VClampSignedUnit(nrm);
+  const float scl[4] = {ScaleConst(0x447FC000u), ScaleConst(0x447FC000u), ScaleConst(0x43FF8000u), 0.0f};
+  const Vec4 ns = VMadd({vld1q_f32(scl)}, nc, VZero());
+  const Vec4 nr = VRoundEven(ns);
+  const int32x4_t ni = vcvtq_s32_f32(nr.v);
+  const uint32_t packed_n = (uint32_t(vgetq_lane_s32(ni, 2)) << 22) |
+                            ((uint32_t(vgetq_lane_s32(ni, 1)) & 0x7FFu) << 11) |
+                            (uint32_t(vgetq_lane_s32(ni, 0)) & 0x7FFu);
+  const Vec4 tc = VClampSignedUnit(tan);
+  const float32x4_t tw = vsetq_lane_f32(tan_w_sgn, tc.v, 3);
+  const Vec4 ts = VMadd({tw}, VSplat(127.5f), VSplat(127.5f));
+  const Vec4 tr = VRoundEven(ts);
+  const uint32x4_t tu32 = vcvtq_u32_f32(tr.v);
+  const uint16x4_t tu16 = vqmovn_u32(vcombine_u32(vget_low_u32(tu32), vget_high_u32(tu32)));
+  const uint8x8_t tu8 = vqmovn_u16(vcombine_u16(tu16, tu16));
+  const uint32_t packed_t_le = vget_lane_u32(vreinterpret_u32_u8(tu8), 0);  // [t0, t1, t2, t3] -> LE word = (t3<<24)|(t2<<16)|(t1<<8)|t0 == BE [t3,t2,t1,t0]!
+  const uint32x4_t words_host = {
+      uint32_t(uint16_t(vget_lane_s16(ps16, 1))) | (uint32_t(uint16_t(vget_lane_s16(ps16, 0))) << 16),
+      uint32_t(uint16_t(vget_lane_s16(ps16, 3))) | (uint32_t(uint16_t(vget_lane_s16(ps16, 2))) << 16),
+      packed_n,
+      packed_t_le,
+  };
+  vst1q_u8(dst, vrev32q_u8(vreinterpretq_u8_u32(words_host)));
+#else
+  const Vec4 pv = {{pos.f[0], pos.f[1], pos.f[2], pos_w}};
+  const Vec4 pm = VMul(pv, VSplat(4096.0f));
+  const simde__m128i ps32 = rex::ppc::simde_mm_vctsxs(simde_mm_loadu_ps(pm.f));
+  const simde__m128i ps16 = simde_mm_packs_epi32(ps32, ps32);
+  int16_t s16[8];
+  simde_mm_storeu_si128(reinterpret_cast<simde__m128i*>(s16), ps16);
+  const Vec4 nc = VClampSignedUnit(nrm);
+  const Vec4 ns = VMadd(VSet(ScaleConst(0x447FC000u), ScaleConst(0x447FC000u), ScaleConst(0x43FF8000u), 0.0f), nc, VZero());
+  const Vec4 nr = VRoundEven(ns);
+  const simde__m128i ni = rex::ppc::simde_mm_vctsxs(simde_mm_loadu_ps(nr.f));
+  int32_t iv[4];
+  simde_mm_storeu_si128(reinterpret_cast<simde__m128i*>(iv), ni);
+  const uint32_t packed_n =
+      (uint32_t(iv[2]) << 22) | ((uint32_t(iv[1]) & 0x7FFu) << 11) | (uint32_t(iv[0]) & 0x7FFu);
+  const Vec4 tc = VClampSignedUnit(tan);
+  const Vec4 tw = {{tc.f[0], tc.f[1], tc.f[2], tan_w_sgn}};
+  const Vec4 ts = VMadd(tw, VSplat(127.5f), VSplat(127.5f));
+  const Vec4 tr = VRoundEven(ts);
+  const simde__m128i tu32 = rex::ppc::simde_mm_vctuxs(simde_mm_loadu_ps(tr.f));
+  const simde__m128i tu16 = simde_mm_packus_epi32(tu32, tu32);
+  const simde__m128i tu8 = simde_mm_packus_epi16(tu16, tu16);
+  uint8_t tb[16];
+  simde_mm_storeu_si128(reinterpret_cast<simde__m128i*>(tb), tu8);
+  const uint32_t w0 = (uint32_t(uint16_t(s16[0])) << 16) | uint16_t(s16[1]);
+  const uint32_t w1 = (uint32_t(uint16_t(s16[2])) << 16) | uint16_t(s16[3]);
+  const uint32_t be0 = __builtin_bswap32(w0), be1 = __builtin_bswap32(w1), be2 = __builtin_bswap32(packed_n);
+  std::memcpy(dst + 0, &be0, 4);
+  std::memcpy(dst + 4, &be1, 4);
+  std::memcpy(dst + 8, &be2, 4);
+  dst[12] = tb[3];
+  dst[13] = tb[2];
+  dst[14] = tb[1];
+  dst[15] = tb[0];
+#endif
+}
+
+[[gnu::always_inline]] inline Vec4 BlendTanBuf(const uint8_t* tan_ptr, const uint8_t idx[4], const float w[4],
+                                               Vec4 nrm_in) {
+  const Vec4 tb3_0 = LoadBE4(tan_ptr + idx[3] * 32u);
+  const Vec4 tb3_1 = LoadBE4(tan_ptr + idx[3] * 32u + 16u);
+  const Vec4 tb2_0 = LoadBE4(tan_ptr + idx[2] * 32u);
+  const Vec4 tb2_1 = LoadBE4(tan_ptr + idx[2] * 32u + 16u);
+  const Vec4 tb1_0 = LoadBE4(tan_ptr + idx[1] * 32u);
+  const Vec4 tb1_1 = LoadBE4(tan_ptr + idx[1] * 32u + 16u);
+  const Vec4 tb0_0 = LoadBE4(tan_ptr + idx[0] * 32u);
+  const Vec4 tb0_1 = LoadBE4(tan_ptr + idx[0] * 32u + 16u);
+  Vec4 acc0 = VMadd(tb3_0, VSplat(w[3]), VZero());
+  Vec4 acc1 = VMadd(tb3_1, VSplat(w[3]), VZero());
+  acc0 = VMadd(tb2_0, VSplat(w[2]), acc0);
+  acc1 = VMadd(tb2_1, VSplat(w[2]), acc1);
+  acc0 = VMadd(tb1_0, VSplat(w[1]), acc0);
+  acc1 = VMadd(tb1_1, VSplat(w[1]), acc1);
+  acc0 = VMadd(tb0_0, VSplat(w[0]), acc0);
+  acc1 = VMadd(tb0_1, VSplat(w[0]), acc1);
+#if defined(__aarch64__)
+  const uint32x4_t sign_mask = vcgtq_f32(vdupq_n_f32(0.0f), nrm_in.v);
+  const uint32x4_t neg_acc1 = vorrq_u32(vreinterpretq_u32_f32(acc1.v), vdupq_n_u32(0x80000000u));
+  const float32x4_t sel = vreinterpretq_f32_u32(vbslq_u32(sign_mask, neg_acc1, vreinterpretq_u32_f32(acc0.v)));
+  return VMadd({sel}, nrm_in, VZero());
+#else
+  Vec4 sel;
+  for (int i = 0; i < 4; ++i) {
+    if (0.0f > nrm_in.f[i]) {
+      uint32_t u;
+      std::memcpy(&u, &acc1.f[i], 4);
+      u |= 0x80000000u;
+      std::memcpy(&sel.f[i], &u, 4);
+    } else {
+      sel.f[i] = acc0.f[i];
+    }
+  }
+  return VMadd(sel, nrm_in, VZero());
+#endif
+}
+
+template <bool kHasExtra, class S>
+[[gnu::always_inline]] inline bool Run(PPCContext& __restrict ctx, uint8_t* base, [[maybe_unused]] S& s) {
+  if (!On(kSdSkin)) [[unlikely]] return false;
+  const uint32_t job = ctx.r5.u32;
+  if (!detail::Straight(job, 60u)) [[unlikely]] return false;
+  const uint8_t* jp = ::banjo::hot::Raw(base, job);
+  const uint32_t out_verts = ReadBE32(jp + 0);
+  const uint32_t in_verts = ReadBE32(jp + 4);
+  const uint32_t weights_idx = ReadBE32(jp + 8);
+  const uint32_t qst_bones = ReadBE32(jp + 16);
+  const uint32_t bone_count = ReadBE16(jp + 20);
+  const uint32_t in_extra = kHasExtra ? ReadBE32(jp + 24) : 0u;
+  const uint32_t vertex_count = ReadBE32(jp + 36);
+  const uint32_t tan_buf = ReadBE32(jp + 40);
+  const uint32_t bind_matrices = ReadBE32(jp + 52);
+  const uint32_t bone_remap = ReadBE32(jp + 56);
+  const float morph_weight = kHasExtra ? ScaleConst(ReadBE32(jp + 28)) : 0.0f;
+  if (bone_count > 256u) [[unlikely]] return false;
+  if (((out_verts | in_verts | qst_bones | bind_matrices | tan_buf) & 15u) != 0u) [[unlikely]] return false;
+  auto straight_opt = [](uint32_t a, uint32_t n) { return n == 0u || detail::Straight(a, n); };
+  if (!straight_opt(out_verts, vertex_count * 16u) || !straight_opt(in_verts, vertex_count * 16u) ||
+      !straight_opt(weights_idx & ~15u, vertex_count ? ((weights_idx & 15u) + vertex_count * 8u + 15u) & ~15u : 0u) ||
+      (kHasExtra && !straight_opt(in_extra & ~15u, vertex_count ? ((in_extra & 15u) + vertex_count * 8u + 15u) & ~15u : 0u)) ||
+      (bone_count && (!detail::Straight(bone_remap, bone_count) || !detail::Straight(qst_bones, 256u * 48u) ||
+                      !detail::Straight(bind_matrices, 256u * 64u))) ||
+      (tan_buf && vertex_count && !detail::Straight(tan_buf, 256u * 32u))) [[unlikely]]
+    return false;
+  if (vertex_count > 0u) {
+    const uint64_t o0 = out_verts, o1 = o0 + uint64_t(vertex_count) * 16u;
+    auto overlaps = [&](uint32_t a, uint64_t n) {
+      if (n == 0u) return false;
+      const uint64_t a0 = a, a1 = a0 + n;
+      return a0 < o1 && o0 < a1;
+    };
+    if (overlaps(in_verts, uint64_t(vertex_count) * 16u) || overlaps(weights_idx, uint64_t(vertex_count) * 8u) ||
+        (kHasExtra && overlaps(in_extra, uint64_t(vertex_count) * 8u)) ||
+        (bone_count && (overlaps(bone_remap, bone_count) || overlaps(qst_bones, 256ull * 48u) ||
+                        overlaps(bind_matrices, 256ull * 64u))) ||
+        (tan_buf && overlaps(tan_buf, 256ull * 32u))) [[unlikely]]
+      return false;
+  }
+  s.Hand(kSdSkin, vertex_count);
+  ctx.fpscr.enableFlushMode();
+  if (vertex_count == 0u) return true;
+  const uint32_t out_bytes = vertex_count * 16u;
+  if (!s.Note(out_verts, out_bytes)) [[unlikely]] return true;
+  ::banjo::hot::Card(base, out_verts, out_bytes);
+
+  alignas(16) BoneMat mats[256];
+  // Clear unused slots to deterministic values if any vertex weight index >= bone_count (should not happen).
+  if (bone_count < 256u) std::memset(mats + bone_count, 0, sizeof(BoneMat) * (256u - bone_count));
+  if (bone_count > 0u) BuildBonePalette(base, qst_bones, bind_matrices, bone_remap, bone_count, mats);
+
+  uint8_t* dst = ::banjo::hot::Raw(base, out_verts);
+  const uint8_t* src_v = ::banjo::hot::Raw(base, in_verts);
+  const uint8_t* src_w = ::banjo::hot::Raw(base, weights_idx);
+  const uint8_t* src_e = kHasExtra ? ::banjo::hot::Raw(base, in_extra) : nullptr;
+  const uint8_t* tan_ptr = tan_buf ? ::banjo::hot::Raw(base, tan_buf) : nullptr;
+
+  const float inv127_5 = ScaleConst(0x3C008081u);
+  const float inv255 = ScaleConst(0x3B808081u);
+  const float inv511 = ScaleConst(0x3B004020u);
+  const float inv1023 = ScaleConst(0x3A802008u);
+  const Vec4 inv_dec = VSet(inv1023, inv1023, inv511, 0.0f);
+  const Vec4 c127_5 = VSplat(127.5f);
+
+  for (uint32_t v = 0; v < vertex_count; ++v) {
+    const uint8_t* vp = src_v + v * 16u;
+    const uint8_t* wp = src_w + v * 8u;
+    const uint8_t idx[4] = {wp[0], wp[1], wp[2], wp[3]};
+    const Vec4 wf = VMadd(VSet(float(wp[4]), float(wp[5]), float(wp[6]), float(wp[7])), VSplat(inv255), VZero());
+    float w[4];
+#if defined(__aarch64__)
+    vst1q_f32(w, wf.v);
+#else
+    std::memcpy(w, wf.f, 16);
+#endif
+
+    // Unpack position (top 8 bytes: 4 x int16 BE / 4096.0, W=1.0).
+    Vec4 pos_in = VSet(float(int16_t(ReadBE16(vp + 0))) * (1.0f / 4096.0f),
+                       float(int16_t(ReadBE16(vp + 2))) * (1.0f / 4096.0f),
+                       float(int16_t(ReadBE16(vp + 4))) * (1.0f / 4096.0f), 1.0f);
+
+    // Unpack tangent (bytes 12..15 -> [b15, b14, b13, b12], wait: check 826E9410 vs 826E9CF8!).
+    // In both 826E9410 & 826E9CF8: c_624 unpacks [b15, b14, b13, b12].
+    const Vec4 b15_12 = VSet(float(vp[15]), float(vp[14]), float(vp[13]), float(vp[12]));
+    Vec4 tan_raw = VMadd(VSub(b15_12, c127_5), VSplat(inv127_5), VZero());
+#if defined(__aarch64__)
+    const float tw_val = vgetq_lane_f32(tan_raw.v, 3);
+#else
+    const float tw_val = tan_raw.f[3];
+#endif
+    const float tan_w_sgn = (0.0f > tw_val) ? -1.0f : 1.0f;
+
+    // Unpack X11Y11Z10 normal (BE word at vp + 8).
+    const uint32_t nw = ReadBE32(vp + 8);
+    const int32_t nx_i = int32_t(nw << 21) >> 21;
+    const int32_t ny_i = int32_t(nw << 10) >> 21;
+    const int32_t nz_i = int32_t(nw) >> 22;
+    Vec4 nrm_in = VMadd(VSet(float(nx_i), float(ny_i), float(nz_i), 0.0f), inv_dec, VZero());
+
+    Vec4 tan_in;
+    if constexpr (!kHasExtra) {
+#if defined(__aarch64__)
+      tan_in = {vsetq_lane_f32(0.0f, tan_raw.v, 3)};
+#else
+      tan_in = {{tan_raw.f[0], tan_raw.f[1], tan_raw.f[2], 0.0f}};
+#endif
+    } else {
+      const uint8_t* ep = src_e + v * 8u;
+      const Vec4 mw = VSplat(morph_weight);
+      // 826E9CF8 morph deltas from in_extra (ep[0..7]):
+      // Delta position (ep[0..3] via c_656 -> [b0b0b0b3, b0b0b0b2, b0b0b0b1, b0b0b0_7F]), scaled by inv511 * morph_weight:
+      const uint32_t dpx_u = (uint32_t(ep[0]) * 0x01010100u) | ep[3];
+      const uint32_t dpy_u = (uint32_t(ep[0]) * 0x01010100u) | ep[2];
+      const uint32_t dpz_u = (uint32_t(ep[0]) * 0x01010100u) | ep[1];
+      const uint32_t dpw_u = (uint32_t(ep[0]) * 0x01010100u) | 0x7Fu;
+      const Vec4 dpos = VMadd(
+          VMadd(VSub(VSet(float(dpx_u), float(dpy_u), float(dpz_u), float(dpw_u)), c127_5), VSplat(inv511), VZero()),
+          mw, VZero());
+      pos_in = VAdd(pos_in, dpos);
+
+      // Delta normal (ep[4..7] via c_672 -> [b4b4b4b7, b4b4b4b6, b4b4b4b5, b0b0b0_7F]), scaled by inv127_5 * morph_weight:
+      const uint32_t dnx_u = (uint32_t(ep[4]) * 0x01010100u) | ep[7];
+      const uint32_t dny_u = (uint32_t(ep[4]) * 0x01010100u) | ep[6];
+      const uint32_t dnz_u = (uint32_t(ep[4]) * 0x01010100u) | ep[5];
+      const uint32_t dnw_u = (uint32_t(ep[0]) * 0x01010100u) | 0x7Fu;
+      const Vec4 dn = VMadd(
+          VMadd(VSub(VSet(float(dnx_u), float(dny_u), float(dnz_u), float(dnw_u)), c127_5), VSplat(inv127_5), VZero()),
+          mw, VZero());
+      const Vec4 n_sum = VAdd(nrm_in, dn);
+      const Vec4 nunit = VMadd(n_sum, VRsqrte(VSplat(Dp3Scalar(n_sum, n_sum))), VZero());
+
+#if defined(__aarch64__)
+      const Vec4 tan_base = {vsetq_lane_f32(0.0f, tan_raw.v, 3)};
+      const float nx = vgetq_lane_f32(nunit.v, 0), ny = vgetq_lane_f32(nunit.v, 1), nz = vgetq_lane_f32(nunit.v, 2),
+                  nw_u = vgetq_lane_f32(nunit.v, 3);
+      const Vec4 n78 = VSet(nz, nx, ny, nw_u);
+      const Vec4 n9c = VSet(ny, nz, nx, nw_u);
+#else
+      const Vec4 tan_base = {{tan_raw.f[0], tan_raw.f[1], tan_raw.f[2], 0.0f}};
+      const Vec4 n78 = {{nunit.f[2], nunit.f[0], nunit.f[1], nunit.f[3]}};
+      const Vec4 n9c = {{nunit.f[1], nunit.f[2], nunit.f[0], nunit.f[3]}};
+#endif
+      // Tangent update matching L613-623:
+      const Vec4 nt = VSplat(Dp3Scalar(nunit, tan_base));
+      const Vec4 proj = VNmsub(nt, n9c, VMadd(nt, n78, VZero()));
+      const Vec4 t_sub = VSub(tan_base, proj);
+      tan_in = VMadd(t_sub, VRsqrte(VSplat(Dp3Scalar(t_sub, t_sub))), VZero());
+      nrm_in = nunit;
+    }
+
+    float pos_w = 0.0f;
+    if (tan_ptr) {
+      const Vec4 prod = BlendTanBuf(tan_ptr, idx, w, nrm_in);
+      pos_w = Dp3Scalar(prod, VSplat(1.0f));
+    }
+
+    auto skin3 = [&](int k, Vec4 vec) {
+      Vec4 t = VMulLaneFirst<0>(mats[idx[k]].r[0], vec);
+      t = VMulLane<1>(t, mats[idx[k]].r[1], vec);
+      return VMulLane<2>(t, mats[idx[k]].r[2], vec);
+    };
+    auto skin4 = [&](int k, Vec4 vec) {
+      Vec4 t = VMulLaneFirst<0>(mats[idx[k]].r[0], vec);
+      t = VMulLane<1>(t, mats[idx[k]].r[1], vec);
+      t = VMulLane<2>(t, mats[idx[k]].r[2], vec);
+      return VMulLane<3>(t, mats[idx[k]].r[3], vec);
+    };
+
+    const Vec4 n3 = skin3(3, nrm_in), n2 = skin3(2, nrm_in), n1 = skin3(1, nrm_in), n0 = skin3(0, nrm_in);
+    const Vec4 t3 = skin3(3, tan_in), t2 = skin3(2, tan_in), t1 = skin3(1, tan_in), t0 = skin3(0, tan_in);
+    const Vec4 p3 = skin4(3, pos_in), p2 = skin4(2, pos_in), p1 = skin4(1, pos_in), p0 = skin4(0, pos_in);
+
+    Vec4 out_n = VMadd(n3, VSplat(w[3]), VZero());
+    out_n = VMadd(n2, VSplat(w[2]), out_n);
+    out_n = VMadd(n1, VSplat(w[1]), out_n);
+    out_n = VMadd(n0, VSplat(w[0]), out_n);
+
+    Vec4 out_t = VMadd(t3, VSplat(w[3]), VZero());
+    out_t = VMadd(t2, VSplat(w[2]), out_t);
+    out_t = VMadd(t1, VSplat(w[1]), out_t);
+    out_t = VMadd(t0, VSplat(w[0]), out_t);
+
+    Vec4 out_p = VMadd(p3, VSplat(w[3]), VZero());
+    out_p = VMadd(p2, VSplat(w[2]), out_p);
+    out_p = VMadd(p1, VSplat(w[1]), out_p);
+    out_p = VMadd(p0, VSplat(w[0]), out_p);
+
+    StoreSkinnedVertex(dst + v * 16u, out_p, out_n, out_t, pos_w, tan_w_sgn);
+  }
+  return true;
+}
+
+}  // namespace sd_skin
+
+namespace n_sd_skin_826E9410 {
+template <class S>
+[[gnu::always_inline]] inline bool Native(PPCContext& __restrict ctx, uint8_t* base, [[maybe_unused]] S& s) {
+  return sd_skin::Run<false>(ctx, base, s);
+}
+}  // namespace n_sd_skin_826E9410
+
+namespace n_sd_skin_826E9CF8 {
+template <class S>
+[[gnu::always_inline]] inline bool Native(PPCContext& __restrict ctx, uint8_t* base, [[maybe_unused]] S& s) {
+  return sd_skin::Run<true>(ctx, base, s);
+}
+}  // namespace n_sd_skin_826E9CF8
 
 }  // namespace banjo::hand

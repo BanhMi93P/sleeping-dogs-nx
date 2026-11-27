@@ -3,3 +3,5 @@
 82C0A9F8 XDK memcpy (hand native)
 82C0C4E0 XDK memset (hand native)
 82C0CC68 XDK exp (hand native)
+826E9410 vertex skinning base (hand native)
+826E9CF8 vertex skinning morph (hand native)
