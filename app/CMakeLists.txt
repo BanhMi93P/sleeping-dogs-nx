@@ -765,10 +765,10 @@ if(REXGLUE_PLATFORM_SWITCH)
     if(BANJO_SWITCH_SDK_OPT AND REXGLUE_OUTPUT_IN_BUILD AND BANJO_SWITCH_SDK_OBJECT_OPT)
         list(APPEND _banjo_sdk_opt_targets rexaudio rexcore rexfilesystem rexinput rexui)
         set(_banjo_sdk_no_lto
-            "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/src/core/threading_switch.cpp"
-            "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/src/ui/switch_perf.cpp"
-            "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/src/core/exception_handler_switch.cpp"
-            "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/src/core/fiber_switch.cpp")
+            "${REXSDK_DIR}/src/core/threading_switch.cpp"
+            "${REXSDK_DIR}/src/ui/switch_perf.cpp"
+            "${REXSDK_DIR}/src/core/exception_handler_switch.cpp"
+            "${REXSDK_DIR}/src/core/fiber_switch.cpp")
     endif()
     if(BANJO_SWITCH_LTO)
         set(_banjo_lto_compile -flto -fno-fat-lto-objects)
