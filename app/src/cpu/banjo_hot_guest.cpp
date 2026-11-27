@@ -202,16 +202,19 @@ REXCVAR_DEFINE_BOOL(banjo_hand_sd_skin, true, "Banjo/Enhancements",
                     "Hand-written NEON/C++ natives of Sleeping Dogs' two vertex skinning workers "
                     "(sub_826E9410 and sub_826E9CF8)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(banjo_hand_sd_fog_lut, true, "Banjo/Enhancements",
+                    "Hand-written NEON/C++ native of Sleeping Dogs' 3D fog LUT worker (sub_826F1D68)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 namespace banjo::hand {
 
 uint8_t g_state[kNatives] = {};
 
 namespace {
-constexpr const char* kNames[kNatives] = {"memcpy", "memset", "constant writers", "state flush writers", "XAudio voice filter", "XAudio channel mix", "exp", "vertex skinning"};
-constexpr const char* kKeys[kNatives] = {"banjo_hand_memcpy", "banjo_hand_memset", "banjo_hand_constants", "banjo_hand_state_flush", "banjo_hand_audio_filter", "banjo_hand_xaudio_mix", "banjo_hand_exp", "banjo_hand_sd_skin"};
+constexpr const char* kNames[kNatives] = {"memcpy", "memset", "constant writers", "state flush writers", "XAudio voice filter", "XAudio channel mix", "exp", "vertex skinning", "fog LUT"};
+constexpr const char* kKeys[kNatives] = {"banjo_hand_memcpy", "banjo_hand_memset", "banjo_hand_constants", "banjo_hand_state_flush", "banjo_hand_audio_filter", "banjo_hand_xaudio_mix", "banjo_hand_exp", "banjo_hand_sd_skin", "banjo_hand_sd_fog_lut"};
 bool Own(uint32_t which) {
-  return which == kMemcpy ? bool(REXCVAR_GET(banjo_hand_memcpy)) : which == kMemset ? bool(REXCVAR_GET(banjo_hand_memset)) : which == kConstants ? bool(REXCVAR_GET(banjo_hand_constants)) : which == kFlush ? bool(REXCVAR_GET(banjo_hand_state_flush)) : which == kAudioFilter ? bool(REXCVAR_GET(banjo_hand_audio_filter)) : which == kXAudioMix ? bool(REXCVAR_GET(banjo_hand_xaudio_mix)) : which == kExp ? bool(REXCVAR_GET(banjo_hand_exp)) : bool(REXCVAR_GET(banjo_hand_sd_skin));
+  return which == kMemcpy ? bool(REXCVAR_GET(banjo_hand_memcpy)) : which == kMemset ? bool(REXCVAR_GET(banjo_hand_memset)) : which == kConstants ? bool(REXCVAR_GET(banjo_hand_constants)) : which == kFlush ? bool(REXCVAR_GET(banjo_hand_state_flush)) : which == kAudioFilter ? bool(REXCVAR_GET(banjo_hand_audio_filter)) : which == kXAudioMix ? bool(REXCVAR_GET(banjo_hand_xaudio_mix)) : which == kExp ? bool(REXCVAR_GET(banjo_hand_exp)) : which == kSdSkin ? bool(REXCVAR_GET(banjo_hand_sd_skin)) : bool(REXCVAR_GET(banjo_hand_sd_fog_lut));
 }
 std::atomic<uint64_t> g_sizes[kNatives][34];
 }  // namespace
@@ -232,6 +235,9 @@ void Count(uint32_t which, uint32_t n) {
 }  // namespace banjo::hand
 
 namespace banjo::hot {
+
+uint32_t g_sd_skin_page_frame[0x20000] = {};
+std::atomic<uint32_t> g_sd_skin_frame_clock{1};
 
 namespace {
 

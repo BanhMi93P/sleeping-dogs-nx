@@ -61,3 +61,15 @@
 - **NRO Metadata & Symbols (`deko3d`-Only):**
   - Built `app/out/switch/renut.nro` with `-DREXGLUE_SWITCH_NVK=OFF`, `BLUR_FPCR_ONE_MODE=ON`, `SASRT_HOT_IN_PLACE=ON`, `BANJO_RENUT_RELEASE_SHADERS=ON`.
   - Embedded `ASET` NACP Title `"Sleeping Dogs"`, Author `"Bánh Mì"`, Version `"1.0.0"`, `256x256` baseline JPEG icon (`28,744` B), `dkDeviceCreate`/`dkQueueSubmitCommands` present, `0` NVK/Nouveau symbols.
+
+---
+
+## 7. CPU-Skinned VB Stream-Cache Safety & `sd_fog_lut_826F1D68` NEON Native
+- **Hair / NPC Detachment & Jitter Fix (`!ExactStreamsOn()` Safety):**
+  - `banjo::hot::MarkSdSkinPages(out_verts, vertex_count * 16u)` stamps 4 KB physical page frames (`banjo::hot::g_sd_skin_page_frame[0x20000]` vs `g_sd_skin_frame_clock`) inside `sd_skin::Run` (`app/src/cpu/banjo_hot_common.h`, `banjo_hot_guest.cpp`, `app/src/cpu/hot/banjo_hand_natives.h`).
+  - `app/src/renut_engine/gpu/render/draw.cpp` excludes `IsSdSkinRange(data, bytes)` (`<= 240u` frames) from `TrackConvertedStream` and `BindStreams` `RangeEntry` caching, sets `CacheCheckDue` period to `2u`, disables `RedeemQuietStream`, raises `need_stable` to `6u`, caps `TakeStale` `max_drops` at `1u` under `!ExactStreamsOn()`, and increments `g_sd_skin_frame_clock` in `AdvanceStreamCacheFrame`. Keeps `banjo_renut_exact_streams = false`, `renut_format_7e3_rg11b10 = true`, and selective `DkImageFlags_HwCompression` intact.
+- **`sd_fog_lut_826F1D68` Hand-Written NEON Native (`sub_826F1D68`, `banjo_hand_sd_fog_lut = true`):**
+  - Accelerates the `#1` Game Thread CPU hotspot (`20.52%` active samples across Main + 4 workers in `e15f9e3a`) computing 32×32×32 ARGB8 atmospheric fog LUT slices (32 rows × 32 px, preserving 128-byte pitch gaps).
+  - Uses compact 18-vector `SliceConst`, call-free leaf `sd_fog_lut::RenderSlice` (`[[gnu::noinline, gnu::noclone]]`), and native NEON lane ops (`vextq`, `vcopyq_laneq`, `vzip1q`).
+  - Host differential test (`13` cases incl. slice 0..32, slice 31, randomized transforms) passed with **0 byte mismatches** and exact atomic counter parity.
+  - Final Switch Release LTO (`sd-nx-20261128-0323-e15f9e3a1c+changes`, `221,597` symbols): `n_826F1D68::Native` (`2,896 B`, `20` Q-spills) + `sd_fog_lut::RenderSlice` (`1,188 B`, `35` prologue Q-spills, **0** `str`/`stp` Q-spills inside the 1,024-pixel loop), down from `16,236 B` and `386` Q-spills in `f_sub_826F1D68`.

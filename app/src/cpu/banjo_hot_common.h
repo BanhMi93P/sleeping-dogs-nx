@@ -29,6 +29,31 @@ void Count(uint32_t which, uint32_t n);
 
 namespace banjo::hot {
 
+// Physical-page frame stamps written by CPU vertex skinning (sd_skin::Run)
+// so Renut's stream cache never caches or binds stale CPU-skinned VBs under
+// banjo_renut_exact_streams = false.
+extern uint32_t g_sd_skin_page_frame[0x20000];
+extern std::atomic<uint32_t> g_sd_skin_frame_clock;
+
+[[gnu::always_inline]] inline void MarkSdSkinPages(uint32_t guest_va,
+                                                   uint32_t bytes) {
+  if (!bytes) return;
+  uint32_t phys = UINT32_MAX;
+  if (guest_va < 0x20000000u)
+    phys = guest_va;
+  else if (guest_va >= 0xA0000000u)
+    phys = (guest_va & 0x1FFFFFFFu) + (guest_va >= 0xE0000000u ? 0x1000u : 0u);
+  else if (guest_va >= 0x7F000000u && guest_va < 0x80000000u)
+    phys = guest_va - 0x7F000000u;
+  if (phys >= 0x20000000u) return;
+  const uint32_t first = phys >> 12;
+  const uint64_t end = uint64_t(phys) + bytes - 1ull;
+  const uint32_t last =
+      end >= 0x20000000ull ? 0x1FFFFu : uint32_t(end >> 12);
+  const uint32_t stamp = g_sd_skin_frame_clock.load(std::memory_order_relaxed);
+  for (uint32_t p = first; p <= last; ++p) g_sd_skin_page_frame[p] = stamp;
+}
+
 // Registers the guard leaves out of its compare for one hook: those a hand-written native in the hook's copy leaves
 // as it found them where the original changes them (tools/localize_native.py writes one per header, all zero for a
 // copy without such a native). Bit n = register n; vr[0] = v0..v63, vr[1] = v64..v127; cr bit n = crn.

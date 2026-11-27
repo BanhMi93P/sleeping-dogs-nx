@@ -5,3 +5,4 @@
 82C0CC68 id=sd_exp exact=f1
 826E9410 id=sd_skin_826E9410
 826E9CF8 id=sd_skin_826E9CF8
+826F1D68 id=sd_fog_lut_826F1D68

@@ -84,6 +84,11 @@ extern "C" char *fake_heap_end; // libnx: the end of the malloc heap
 REXCVAR_DECLARE(bool, sasrt_renut_texture_memo_fetch_only);
 REXCVAR_DECLARE(bool, sasrt_renut_texture_memo_fetch_only_verify);
 
+namespace banjo::hot {
+extern uint32_t g_sd_skin_page_frame[0x20000];
+extern std::atomic<uint32_t> g_sd_skin_frame_clock;
+} // namespace banjo::hot
+
 // banjo-nx (2026-10-17, a diagnostic for the deko3d renderer's missing river
 // water): draws that read memexport results as vertices take them through the
 // CPU path (wait for the export, read it back) instead of stream_convert_cs.
@@ -2174,8 +2179,10 @@ CachedStream *RangeEntry(const StreamKey &key) {
 
 // Whether a cached copy last checked in 'checked_frame' is due a check now.
 bool CacheCheckDue(uint64_t checked_frame) {
+  const uint64_t period =
+      banjo::renut_gpu::ExactStreamsOn() ? kCacheVerifyFrames : 2u;
   return checked_frame == UINT64_MAX ||
-         g_stream_cache_frame - checked_frame >= kCacheVerifyFrames;
+         g_stream_cache_frame - checked_frame >= period;
 }
 
 // banjo-nx (package 27c): banjo_renut_exact_streams' checks, through a memo of
@@ -2249,6 +2256,22 @@ u32 PhysicalOf(const u8 *data) {
   if (va >= 0x7F000000u && va < 0x80000000u)
     return va - 0x7F000000u;
   return UINT32_MAX;
+}
+
+bool IsSdSkinRange(const u8 *data, size_t bytes) {
+  const u32 offset = bytes ? PhysicalOf(data) : UINT32_MAX;
+  if (offset == UINT32_MAX || bytes > 0x20000000u - offset)
+    return false;
+  const u32 first = offset >> 12;
+  const u32 last = u32((uint64_t(offset) + bytes - 1) >> 12);
+  const uint32_t now =
+      ::banjo::hot::g_sd_skin_frame_clock.load(std::memory_order_relaxed);
+  for (u32 p = first; p <= last; ++p) {
+    const uint32_t stamp = ::banjo::hot::g_sd_skin_page_frame[p];
+    if (stamp != 0u && (now - stamp) <= 240u)
+      return true;
+  }
+  return false;
 }
 
 // banjo-nx (2026-10-23, render-thread round): the lines PagesClean reads first
@@ -2641,7 +2664,8 @@ void RedeemQuietStream(const PendingStreamFill &f) {
     return;
   CachedStream &c = it->second;
   const size_t bytes = size_t(f.count) * f.stride;
-  if (!banjo::renut_gpu::StoreCardsOn() || c.redeemed >= kMaxRedeems) {
+  if (!banjo::renut_gpu::StoreCardsOn() ||
+      !banjo::renut_gpu::ExactStreamsOn() || c.redeemed >= kMaxRedeems) {
     c.quiet = 0;
     return;
   }
@@ -2670,6 +2694,8 @@ void RedeemQuietStream(const PendingStreamFill &f) {
 // After a flush converted 'f': count how long its bytes have held, and give a
 // stream that has held long enough its persistent copy.
 void TrackConvertedStream(const PendingStreamFill &f) {
+  if (IsSdSkinRange(f.guest, size_t(f.count) * f.stride))
+    return;
   auto it = g_stream_cache.find(f.key);
   if (it == g_stream_cache.end())
     return;
@@ -2704,7 +2730,9 @@ void TrackConvertedStream(const PendingStreamFill &f) {
   c.hashed = true;
   c.stable = same ? c.stable + 1 : 0;
   c.hash = hash;
-  if (c.stable + 1 < kStableFlushes)
+  const u32 need_stable =
+      banjo::renut_gpu::ExactStreamsOn() ? kStableFlushes : 6u;
+  if (c.stable + 1 < need_stable)
     return;
   const PoolSpan copy = g_copy_pool.Allocate(bytes);
   if (!copy)
@@ -9125,10 +9153,12 @@ bool BindStreams(const GuestDevice &device, const DrawCall &call,
     // bangaio-nx (2026-10-29, banjo_renut_stream_second_sighting): none on a
     // range's first sighting; it converts below as a fresh entry's draw does,
     // uncached.
+    const bool sd_skinned =
+        queued && src.stride && IsSdSkinRange(guest, size_t(count) * src.stride);
     CachedStream *const cached =
-        queued && src.stride && !src.held
+        queued && src.stride && !src.held && !sd_skinned
             ? RangeEntry(key)
-            : nullptr; // sasrt-nx: a kept export's is not cached
+            : nullptr; // sasrt-nx: a kept export's is not cached; sd-nx: CPU-skinned VBs never cached
     if (cached) {
       cached->last_used = g_stream_cache_frame;
       if (cached->copy && banjo::renut_gpu::ExactStreamsOn()) {
@@ -19261,7 +19291,9 @@ void AdvanceStreamCacheFrameLocked() {
     DropCachedCopy(c);
     c.stable = 0;
     c.checked_frame = UINT64_MAX;
-    c.dynamic = ++c.drops >= kMaxCacheDrops;
+    const u32 max_drops =
+        banjo::renut_gpu::ExactStreamsOn() ? kMaxCacheDrops : 1u;
+    c.dynamic = ++c.drops >= max_drops;
     banjo::renut_gpu::CountLateStale(
         1); // banjo-nx: drawn from its old copy until now
   }
@@ -19280,7 +19312,9 @@ void AdvanceStreamCacheFrameLocked() {
     DropCachedIndices(c);
     c.stable = 0;
     c.checked_frame = UINT64_MAX; // hashed again by TrackIndices
-    c.dynamic = ++c.drops >= kMaxCacheDrops;
+    const u32 max_drops =
+        banjo::renut_gpu::ExactStreamsOn() ? kMaxCacheDrops : 1u;
+    c.dynamic = ++c.drops >= max_drops;
     banjo::renut_gpu::CountLateStale(
         1); // banjo-nx: drawn from its old copy until now
   }
@@ -19315,6 +19349,7 @@ void AdvanceStreamCacheFrameLocked() {
               g_held_reads, g_held_exports.size());
     g_held_reads = 0;
   }
+  ::banjo::hot::g_sd_skin_frame_clock.fetch_add(1u, std::memory_order_relaxed);
   if (++g_stream_cache_frame % 60)
     return;
   // banjo-nx: banjo_renut_memory_policy's idle time (Renut's
