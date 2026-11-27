@@ -5,7 +5,6 @@
 # 12 instructions or fewer, refused forms and app-mentioned addresses left out). Edit by hand freely: a
 # line is "<address> <what>".
 # Functions of fewer than 40 instructions left out too, unless they have 50 samples or more.
-
 826F1D68 107 console samples, 678 instructions, 8 direct callees
 8232F3A0 89 console samples, 860 instructions, 11 direct callees
 826E9CF8 68 console samples, 656 instructions, 2 direct callees
@@ -319,3 +318,32 @@
 82967C30 10 profile-500hz samples, 260 instructions, 2 direct callees
 8224B9A0 10 profile-500hz samples, 56 instructions, 0 direct callees
 82254E30 415 profile-500hz samples, 32 instructions, 0 direct callees
+82326EF8 17 console samples, 1338 instructions, 8 direct callees
+82B32A58 5 console samples, 276 instructions, 2 direct callees
+822474F8 3 console samples, 124 instructions, 8 direct callees
+8227D070 3 console samples, 122 instructions, 5 direct callees
+82AACD40 2 console samples, 116 instructions, 6 direct callees
+8285C970 2 console samples, 196 instructions, 7 direct callees
+82A1DFF0 2 console samples, 126 instructions, 2 direct callees
+82A7C458 2 console samples, 924 instructions, 15 direct callees
+82247F28 2 console samples, 168 instructions, 10 direct callees
+82271480 2 console samples, 44 instructions, 1 direct callees
+82C2CB80 2 console samples, 110 instructions, 4 direct callees
+822667E8 2 console samples, 458 instructions, 18 direct callees
+82AD9EE0 2 console samples, 44 instructions, 2 direct callees
+82A22288 2 console samples, 196 instructions, 3 direct callees
+82274AA8 2 console samples, 68 instructions, 4 direct callees
+82227F50 2 console samples, 144 instructions, 3 direct callees
+82204250 2 console samples, 242 instructions, 5 direct callees
+8224B7F0 2 console samples, 108 instructions, 3 direct callees
+82257E30 2 console samples, 260 instructions, 8 direct callees
+822BF850 2 console samples, 50 instructions, 1 direct callees
+8228CE68 2 console samples, 526 instructions, 14 direct callees
+82ACCB08 2 console samples, 44 instructions, 5 direct callees
+821C6F48 2 console samples, 44 instructions, 0 direct callees
+8251CC78 82 profile-500hz samples, 323 lines
+82C3BE70 56 profile-500hz samples, 147 lines
+82AA86E0 18 profile-500hz samples, 67 lines
+82AB7E68 17 profile-500hz samples, 65 lines
+82B85200 16 profile-500hz samples, 90 lines
+82AAFE50 16 profile-500hz samples, 116 lines
