@@ -501,7 +501,7 @@ void BeginList(VideoState &s) {
       }
     }
     uint8_t expected = static_cast<uint8_t>(DiagState::Armed);
-    if (diag_at_s > 0.0 &&
+    if (g_diag_state.load(std::memory_order_relaxed) == expected &&
         g_diag_state.compare_exchange_strong(expected, static_cast<uint8_t>(DiagState::Recording),
                                              std::memory_order_acq_rel)) {
       slot.diag_capture = true;

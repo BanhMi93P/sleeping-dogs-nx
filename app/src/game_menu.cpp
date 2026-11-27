@@ -914,10 +914,14 @@ void GameMenuDialog::OnDraw(ImGuiIO& io) {
         Setting& s = tab_ == kSettings ? settings_[size_t(row)] : controls_[tab_ - kP1][size_t(row)];
         // Confirm by the layout, as ImGui's own (ApplyEntry): the bottom button with the Xbox layout, else A.
         const ImGuiKey confirm = io.ConfigNavSwapGamepadButtons ? ImGuiKey_GamepadFaceRight : ImGuiKey_GamepadFaceDown;
+        const ImGuiKey alt_action = (s.key == kFrameDiagKey)
+                                        ? (io.ConfigNavSwapGamepadButtons ? ImGuiKey_GamepadFaceDown
+                                                                          : ImGuiKey_GamepadFaceRight)
+                                        : ImGuiKey_None;
         if (Pressed(ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadLStickLeft, ImGuiKey_LeftArrow))
           Change(s, -1);
         if (Pressed(ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadLStickRight, ImGuiKey_RightArrow) ||
-            Pressed(confirm, ImGuiKey_Enter, ImGuiKey_None, false))
+            Pressed(confirm, ImGuiKey_Enter, alt_action, false))
           Change(s, +1);
       }
     }
