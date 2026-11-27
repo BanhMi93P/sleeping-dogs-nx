@@ -7441,11 +7441,25 @@ StreamSource GetStreamSource(const GuestDevice &device, const DrawCall &call,
   }
   if (have_vb) {
     const u32 cpu_base = vb_words[0] & ~3u;
-    const u32 gpu_base = d3d::CpuToGpuAddress(cpu_base);
-    if (cpu_base >= 0x20000000u && gpu_address >= gpu_base &&
-        gpu_address - gpu_base < (vb_words[1] & 0x3FFFFFCu)) {
-      src.cpu_address = cpu_base + (gpu_address - gpu_base);
-      src.data = GuestPtr<const u8>(src.cpu_address);
+    const bool valid_phys_view =
+        cpu_base >= 0xA0000000u ||
+        (cpu_base >= 0x7F000000u && cpu_base < 0x80000000u);
+    if (valid_phys_view) {
+      const u32 gpu_base = d3d::CpuToGpuAddress(cpu_base);
+      if (gpu_address >= gpu_base &&
+          gpu_address - gpu_base < (vb_words[1] & 0x3FFFFFCu)) {
+        const u32 off = gpu_address - gpu_base;
+        const u64 cpu_end = u64(cpu_base) + off;
+        const bool same_view =
+            cpu_base >= 0xA0000000u
+                ? (cpu_end <= 0xFFFFFFFFull &&
+                   (u32(cpu_end) >> 29) == (cpu_base >> 29))
+                : (cpu_end < 0x80000000ull);
+        if (same_view) {
+          src.cpu_address = u32(cpu_end);
+          src.data = GuestPtr<const u8>(src.cpu_address);
+        }
+      }
     }
   }
   // sasrt-nx (2026-10-21, sasrt_renut_exports_held): inside a written-back
