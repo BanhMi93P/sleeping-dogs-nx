@@ -764,10 +764,19 @@ class Hooks:
         tomls = [os.path.join(APP, 'config', 'renut_hooks.toml'),
                  os.path.join(APP, 'renut_config.toml'), os.path.join(APP, 'renut_manifest.toml')]
         paths = [(p, True) for p in tomls if os.path.isfile(p)]
+        skip_dirs = tuple(
+            os.path.abspath(p)
+            for p in (
+                os.path.join(APP, 'src', 'cpu', 'hot'),
+                os.path.join(ROOT, 'sdk', 'src', 'codegen'),
+                os.path.join(ROOT, 'sdk', 'include', 'rex', 'codegen'),
+            )
+        )
         for root in roots:
             for d, _, fs in os.walk(root):
-                if os.path.abspath(d).startswith(os.path.abspath(os.path.join(APP, 'src', 'cpu', 'hot'))):
-                    continue  # the list of the natives themselves
+                abs_d = os.path.abspath(d)
+                if any(abs_d == s or abs_d.startswith(s + os.sep) for s in skip_dirs):
+                    continue  # hot natives list and offline XEX codegen (never runtime Switch app hooks)
                 for fn in fs:
                     if fn.endswith(('.cpp', '.h', '.inc', '.hpp', '.c')):
                         paths.append((os.path.join(d, fn), False))

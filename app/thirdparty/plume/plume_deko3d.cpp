@@ -789,9 +789,9 @@ namespace plume {
         const bool render = (desc.flags & (RenderTextureFlag::RENDER_TARGET | RenderTextureFlag::DEPTH_TARGET)) != 0;
         if (render && type != DkImageType_3D) {
             flags |= DkImageFlags_UsageRender;
-            // Colour targets compressed; depth too with Deko3DOptions::depthCompression (SwitchWakerHD's defaults left it
-            // off as not verified).
-            if (!depth || g_deko3dOptions.depthCompression) {
+            // Colour targets compressed; depth too on full-res asymmetric buffers (>640w, i.e. 1200x704 main depth),
+            // skipping square shadow maps (960x960, 768x768, 128x128) and half-res depth (600x352) to save 5-6 resolves/frame.
+            if (!depth || (g_deko3dOptions.depthCompression && desc.width != desc.height && desc.width > 640)) {
                 flags |= DkImageFlags_HwCompression;
                 compressed = true;  // sasrt-nx (2026-10-21): Deko3DOptions::depthResolve
             }
