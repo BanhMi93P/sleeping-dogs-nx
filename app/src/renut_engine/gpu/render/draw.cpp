@@ -20462,7 +20462,9 @@ bool RestoreDepthFromColorLocked(HostSurface *depth, HostSurface *color) {
     const bool whole = sasrt::gpu_round::On(sasrt::gpu_round::kRestoreClear) &&
                        w >= depth->scale.Size(depth->width) &&
                        h >= depth->scale.Size(depth->height);
-    cmd->clearDepthStencil(whole, true, 0.0f, 0, nullptr, 0);
+    // Clear to 1.0f so libdeko3d's dkCmdBufClearDepthStencil sets
+    // SET_ZCULL_DIR_FORMAT = LESS (not GREATER) for standard-Z passes.
+    cmd->clearDepthStencil(whole, true, 1.0f, 0, nullptr, 0);
     if (whole)
       sasrt::gpu_round::Count(sasrt::gpu_round::kRestoreClear);
   }

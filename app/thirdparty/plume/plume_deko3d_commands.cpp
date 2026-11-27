@@ -1961,6 +1961,19 @@ namespace plume {
             return;
         t->depthPending = false;
         flushBarriers();
+        if (workSinceFragmentWait) {
+            dkCmdBufBarrier(cmd, DkBarrier_Fragments, 0);
+            workSinceFragmentWait = false;
+            dispatchSinceIdle = false;
+        }
+        if (Deko3DGetOptions().tiledCache)
+            dkCmdBufTiledCacheOp(cmd, DkTiledCacheOp_Flush);
+        if (!clearAllScissor) {
+            const DkScissor all = {0, 0, 16384, 16384};
+            dkCmdBufSetScissors(cmd, 0, &all, 1);
+            clearAllScissor = true;
+        }
+        scissorsDirty = true;
         // renut-ultimate (2026-11-13, sasrt-nx's finding merging port 45): as resolveUnboundDepth. The texture used and
         // written now (trackedTargetWait, trackedReadWait: the read's barrier recorded next waits for this decompression);
         // work since the last fragment wait (leanBarrierSkip); the bound targets' serial dropped (sameTargetsKept: with no
@@ -2010,6 +2023,14 @@ namespace plume {
             flushBarriers();
         else
             bumpRound(5);
+        if (Deko3DGetOptions().tiledCache)
+            dkCmdBufTiledCacheOp(cmd, DkTiledCacheOp_Flush);
+        if (!clearAllScissor) {
+            const DkScissor all = {0, 0, 16384, 16384};
+            dkCmdBufSetScissors(cmd, 0, &all, 1);
+            clearAllScissor = true;
+        }
+        scissorsDirty = true;
         if (g_deko3dTrace)
             Deko3DTraceToken("Z");
         workSinceFragmentWait = true;  // sasrt-nx (2026-11-08, leanBarrierSkip)
@@ -2041,6 +2062,19 @@ namespace plume {
 
     void Deko3DCommandList::resolveUnboundDepth(const Deko3DTexture *t) {
         flushBarriers();
+        if (workSinceFragmentWait) {
+            dkCmdBufBarrier(cmd, DkBarrier_Fragments, 0);
+            workSinceFragmentWait = false;
+            dispatchSinceIdle = false;
+        }
+        if (Deko3DGetOptions().tiledCache)
+            dkCmdBufTiledCacheOp(cmd, DkTiledCacheOp_Flush);
+        if (!clearAllScissor) {
+            const DkScissor all = {0, 0, 16384, 16384};
+            dkCmdBufSetScissors(cmd, 0, &all, 1);
+            clearAllScissor = true;
+        }
+        scissorsDirty = true;
         markUsed(t);  // sasrt-nx (2026-11-08)
         const DkImageView v = t->defaultView();
         dkCmdBufBindRenderTargets(cmd, nullptr, 0, &v);
