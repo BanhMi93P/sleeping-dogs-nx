@@ -6,3 +6,4 @@
 826E9410 vertex skinning base (hand native)
 826E9CF8 vertex skinning morph (hand native)
 826F1D68 atmospheric fog 3D LUT worker (hand native)
+826F5CF8 tile cull scan (hand native)

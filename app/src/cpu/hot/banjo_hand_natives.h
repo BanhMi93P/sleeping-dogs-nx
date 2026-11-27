@@ -99,7 +99,8 @@ enum : uint32_t {
   kExp = 6,
   kSdSkin = 7,
   kSdFogLut = 8,
-  kNatives = 9
+  kSdTileCull = 9,
+  kNatives = 10
 };
 extern uint8_t g_state[kNatives];
 uint8_t Init(uint32_t which);
@@ -2466,5 +2467,241 @@ Native(PPCContext &__restrict ctx, uint8_t *base, [[maybe_unused]] S &s) {
   return sd_fog_lut::Run(ctx, base, s);
 }
 } // namespace n_sd_fog_lut_826F1D68
+
+// ============================================================================
+// Hand-written native for sub_826F5CF8 (32x32 tiled occlusion/ID buffer scan).
+// Scans width x height from startY, computing global uint32 min/max + 256
+// bucket bounding boxes for (raw >> 20) >= 3840 (raw >= 0xF0000000u), then
+// calls sub_828579B8 and sub_82857658 cleanly through C.
+// ============================================================================
+namespace sd_tile_cull {
+
+[[gnu::always_inline]] inline uint32_t LoadBE32(const uint8_t *p) {
+  uint32_t v;
+  std::memcpy(&v, p, 4);
+#if defined(_MSC_VER)
+  return _byteswap_ulong(v);
+#else
+  return __builtin_bswap32(v);
+#endif
+}
+
+[[gnu::always_inline]] inline void StoreBE32(uint8_t *p, uint32_t v) {
+#if defined(_MSC_VER)
+  v = _byteswap_ulong(v);
+#else
+  v = __builtin_bswap32(v);
+#endif
+  std::memcpy(p, &v, 4);
+}
+
+[[gnu::always_inline]] inline void
+UpdateBucketSpan(uint32_t local[257][4], const uint32_t *h, uint32_t count,
+                 uint32_t base_x, uint32_t y) {
+  uint32_t prev_idx = 0xFFFFFFFFu;
+  uint32_t span_min_x = 0u, span_max_x = 0u;
+  auto flush = [&]() {
+    if (prev_idx != 0xFFFFFFFFu) {
+      uint32_t *b = local[prev_idx + 1u];
+      if (span_min_x < b[0]) b[0] = span_min_x;
+      if (span_max_x > b[1]) b[1] = span_max_x;
+      if (y < b[2]) b[2] = y;
+      if (y > b[3]) b[3] = y;
+    }
+  };
+  for (uint32_t c = 0; c < count; ++c) {
+    const uint32_t v = h[c];
+    if (v >= 0xF0000000u) {
+      const uint32_t idx = (v >> 20) & 0xFFu;
+      const uint32_t x = base_x + c;
+      if (idx == prev_idx) {
+        span_max_x = x;
+      } else {
+        flush();
+        prev_idx = idx;
+        span_min_x = x;
+        span_max_x = x;
+      }
+    }
+  }
+  flush();
+}
+
+template <class C, class S>
+[[gnu::noinline]] static bool Run(PPCContext &__restrict ctx, uint8_t *base,
+                                  [[maybe_unused]] S &s) {
+  if (!On(kSdTileCull)) [[unlikely]]
+    return false;
+
+  const uint32_t r1_orig = ctx.r1.u32;
+  const uint32_t r4_in = ctx.r4.u32;
+  const uint32_t job = ctx.r5.u32;
+
+  const uint8_t *job_ptr = ::banjo::hot::Raw(base, job);
+  const uint32_t arg7 = LoadBE32(job_ptr + 0u);
+  const uint32_t width = LoadBE32(job_ptr + 4u);
+  const uint32_t height = LoadBE32(job_ptr + 8u);
+  const uint32_t startY = LoadBE32(job_ptr + 12u);
+  const uint32_t pData = LoadBE32(job_ptr + 16u);
+  const uint32_t atomicAddr = LoadBE32(job_ptr + 20u);
+
+  const uint32_t frame = r1_orig - 4688u;
+  const uint32_t buckets = (frame + 335u) & ~0x7Fu;
+  if (!s.Note(frame, 4u) || !s.Note(buckets, 8u) ||
+      !s.Note(buckets + 16u, 4096u)) [[unlikely]]
+    return true;
+  StoreBE32(::banjo::hot::Raw(base, frame), r1_orig);
+  ::banjo::hot::Card(base, frame, 4u);
+  ::banjo::hot::Card(base, buckets, 4112u);
+
+  s.Hand(kSdTileCull, width);
+
+  alignas(16) uint32_t local[257][4];
+  local[0][0] = 0xFFFFFFFFu;
+  local[0][1] = 0u;
+  local[0][2] = 0u;
+  local[0][3] = 0u;
+  for (uint32_t i = 1u; i <= 256u; ++i) {
+    local[i][0] = 0xFFFFFFFFu;
+    local[i][1] = 0u;
+    local[i][2] = 0xFFFFFFFFu;
+    local[i][3] = 0u;
+  }
+
+  uint32_t gMin = 0xFFFFFFFFu;
+  uint32_t gMax = 0u;
+
+  auto process_tile = [&](uint32_t base_x, uint32_t base_y, uint32_t cols,
+                          uint32_t rows, uint32_t tile_va) {
+    const uint8_t *tile = ::banjo::hot::Raw(base, tile_va);
+#if defined(__aarch64__)
+    if (cols == 32u) {
+      uint32x4_t tileMin = vdupq_n_u32(0xFFFFFFFFu);
+      uint32x4_t tileMax = vdupq_n_u32(0u);
+      for (uint32_t r = 0u; r < rows; ++r) {
+        const uint8_t *row_u8 = tile + r * 128u;
+        for (uint32_t c = 0u; c < 32u; c += 16u) {
+          const uint8_t *p = row_u8 + c * 4u;
+          const uint32x4_t v0 = vreinterpretq_u32_u8(vrev32q_u8(vld1q_u8(p)));
+          const uint32x4_t v1 =
+              vreinterpretq_u32_u8(vrev32q_u8(vld1q_u8(p + 16u)));
+          const uint32x4_t v2 =
+              vreinterpretq_u32_u8(vrev32q_u8(vld1q_u8(p + 32u)));
+          const uint32x4_t v3 =
+              vreinterpretq_u32_u8(vrev32q_u8(vld1q_u8(p + 48u)));
+          tileMin = vminq_u32(tileMin,
+                              vminq_u32(vminq_u32(v0, v1), vminq_u32(v2, v3)));
+          const uint32x4_t chunkMax =
+              vmaxq_u32(vmaxq_u32(v0, v1), vmaxq_u32(v2, v3));
+          tileMax = vmaxq_u32(tileMax, chunkMax);
+          if (vmaxvq_u32(chunkMax) >= 0xF0000000u) [[unlikely]] {
+            alignas(16) uint32_t tmp[16];
+            vst1q_u32(tmp, v0);
+            vst1q_u32(tmp + 4, v1);
+            vst1q_u32(tmp + 8, v2);
+            vst1q_u32(tmp + 12, v3);
+            UpdateBucketSpan(local, tmp, 16u, base_x + c, base_y + r);
+          }
+        }
+      }
+      const uint32_t tMin = vminvq_u32(tileMin);
+      const uint32_t tMax = vmaxvq_u32(tileMax);
+      if (tMin < gMin) gMin = tMin;
+      if (tMax > gMax) gMax = tMax;
+      return;
+    }
+#endif
+    for (uint32_t r = 0u; r < rows; ++r) {
+      const uint8_t *row_u8 = tile + r * 128u;
+      const uint32_t y = base_y + r;
+      uint32_t buf[32];
+      uint32_t rMin = 0xFFFFFFFFu, rMax = 0u;
+      for (uint32_t c = 0u; c < cols; ++c) {
+        const uint32_t v = LoadBE32(row_u8 + c * 4u);
+        buf[c] = v;
+        if (v < rMin) rMin = v;
+        if (v > rMax) rMax = v;
+      }
+      if (rMin < gMin) gMin = rMin;
+      if (rMax > gMax) gMax = rMax;
+      if (rMax >= 0xF0000000u)
+        UpdateBucketSpan(local, buf, cols, base_x, y);
+    }
+  };
+
+  const uint32_t stride_pixels = (width + 31u) & ~31u;
+  uint32_t tile_va = pData + stride_pixels * startY * 4u;
+  const uint32_t full_y = height >> 5;
+  const uint32_t rem_y = height & 31u;
+  const uint32_t full_x = width >> 5;
+  const uint32_t rem_x = width & 31u;
+
+  for (uint32_t ty = 0u; ty < full_y; ++ty) {
+    const uint32_t base_y = startY + ty * 32u;
+    for (uint32_t tx = 0u; tx < full_x; ++tx) {
+      process_tile(tx * 32u, base_y, 32u, 32u, tile_va);
+      tile_va += 4096u;
+    }
+    if (rem_x) {
+      process_tile(full_x * 32u, base_y, rem_x, 32u, tile_va);
+      tile_va += 4096u;
+    }
+  }
+  if (rem_y) {
+    const uint32_t base_y = startY + full_y * 32u;
+    for (uint32_t tx = 0u; tx < full_x; ++tx) {
+      process_tile(tx * 32u, base_y, 32u, rem_y, tile_va);
+      tile_va += 4096u;
+    }
+    if (rem_x) {
+      process_tile(full_x * 32u, base_y, rem_x, rem_y, tile_va);
+      tile_va += 4096u;
+    }
+  }
+
+  uint8_t *buckets_ptr = ::banjo::hot::Raw(base, buckets);
+  StoreBE32(buckets_ptr + 0u, gMin);
+  StoreBE32(buckets_ptr + 4u, gMax);
+#if defined(__aarch64__)
+  for (uint32_t i = 1u; i <= 256u; ++i) {
+    const uint32x4_t v = vld1q_u32(local[i]);
+    vst1q_u8(buckets_ptr + i * 16u, vrev32q_u8(vreinterpretq_u8_u32(v)));
+  }
+#else
+  for (uint32_t i = 1u; i <= 256u; ++i) {
+    uint8_t *dst = buckets_ptr + i * 16u;
+    StoreBE32(dst + 0u, local[i][0]);
+    StoreBE32(dst + 4u, local[i][1]);
+    StoreBE32(dst + 8u, local[i][2]);
+    StoreBE32(dst + 12u, local[i][3]);
+  }
+#endif
+
+  ctx.r1.u32 = frame;
+  ctx.r3.u64 = r4_in;
+  ctx.r4.u64 = 0x8200DF78u;
+  ctx.r5.u64 = buckets;
+  ctx.r6.u64 = 4112u;
+  ctx.r7.u64 = arg7;
+  ctx.r8.u64 = 4112u;
+  C::sub_828579B8(ctx, base, s);
+
+  ctx.r3.u64 = atomicAddr;
+  ctx.r4.u64 = 1u;
+  C::sub_82857658(ctx, base, s);
+
+  ctx.r1.u32 = r1_orig;
+  return true;
+}
+
+} // namespace sd_tile_cull
+
+namespace n_sd_tile_cull_826F5CF8 {
+template <class C, class S>
+[[gnu::always_inline]] inline bool
+Native(PPCContext &__restrict ctx, uint8_t *base, [[maybe_unused]] S &s) {
+  return sd_tile_cull::Run<C>(ctx, base, s);
+}
+} // namespace n_sd_tile_cull_826F5CF8
 
 } // namespace banjo::hand

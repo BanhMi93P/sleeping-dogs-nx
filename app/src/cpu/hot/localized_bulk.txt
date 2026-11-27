@@ -9,7 +9,6 @@
 8232F3A0 89 console samples, 860 instructions, 11 direct callees
 826E9CF8 68 console samples, 656 instructions, 2 direct callees
 826E9410 54 console samples, 570 instructions, 2 direct callees
-826F5CF8 29 console samples, 530 instructions, 4 direct callees
 82B28340 25 console samples, 918 instructions, 2 direct callees
 82EF3828 23 console samples, 2246 instructions, 13 direct callees
 8230D850 22 console samples, 100 instructions, 5 direct callees
