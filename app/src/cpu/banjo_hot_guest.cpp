@@ -194,15 +194,20 @@ REXCVAR_DEFINE_BOOL(banjo_hand_xaudio_mix, true, "Banjo/Enhancements",
                     "(one for the range); checked by the guard of the router's hook")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+REXCVAR_DEFINE_BOOL(banjo_hand_exp, true, "Banjo/Enhancements",
+                    "Hand-written native of the XDK double exp(double) routine (called inside the top hot worker "
+                    "826F1D68)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
 namespace banjo::hand {
 
 uint8_t g_state[kNatives] = {};
 
 namespace {
-constexpr const char* kNames[kNatives] = {"memcpy", "memset", "constant writers", "state flush writers", "XAudio voice filter", "XAudio channel mix"};
-constexpr const char* kKeys[kNatives] = {"banjo_hand_memcpy", "banjo_hand_memset", "banjo_hand_constants", "banjo_hand_state_flush", "banjo_hand_audio_filter", "banjo_hand_xaudio_mix"};
+constexpr const char* kNames[kNatives] = {"memcpy", "memset", "constant writers", "state flush writers", "XAudio voice filter", "XAudio channel mix", "exp"};
+constexpr const char* kKeys[kNatives] = {"banjo_hand_memcpy", "banjo_hand_memset", "banjo_hand_constants", "banjo_hand_state_flush", "banjo_hand_audio_filter", "banjo_hand_xaudio_mix", "banjo_hand_exp"};
 bool Own(uint32_t which) {
-  return which == kMemcpy ? bool(REXCVAR_GET(banjo_hand_memcpy)) : which == kMemset ? bool(REXCVAR_GET(banjo_hand_memset)) : which == kConstants ? bool(REXCVAR_GET(banjo_hand_constants)) : which == kFlush ? bool(REXCVAR_GET(banjo_hand_state_flush)) : which == kAudioFilter ? bool(REXCVAR_GET(banjo_hand_audio_filter)) : bool(REXCVAR_GET(banjo_hand_xaudio_mix));
+  return which == kMemcpy ? bool(REXCVAR_GET(banjo_hand_memcpy)) : which == kMemset ? bool(REXCVAR_GET(banjo_hand_memset)) : which == kConstants ? bool(REXCVAR_GET(banjo_hand_constants)) : which == kFlush ? bool(REXCVAR_GET(banjo_hand_state_flush)) : which == kAudioFilter ? bool(REXCVAR_GET(banjo_hand_audio_filter)) : which == kXAudioMix ? bool(REXCVAR_GET(banjo_hand_xaudio_mix)) : bool(REXCVAR_GET(banjo_hand_exp));
 }
 std::atomic<uint64_t> g_sizes[kNatives][34];
 }  // namespace

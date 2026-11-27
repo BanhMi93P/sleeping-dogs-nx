@@ -26,6 +26,8 @@
 
 namespace renut::gpu {
 
+struct HostTexture;
+
 // banjo-nx (2026-10-19, banjo_deko3d_depth_handover): a depth target's image and what is made over it (its generation,
 // layout, sample and stencil views), which moves between a surface and a depth resolve destination that holds the
 // surface's content (render/draw.cpp, "Depth hand-over"). 'views' are a destination's views of it, by component
@@ -129,6 +131,25 @@ struct HostSurface {
   std::vector<DepthImage::View> handover_views;
   uint32_t handed = 0;
   bool stencil_used = false;
+  // Sleeping_Dogs-nx (Phase 3, sd_renut_strip_handover): deferred top-strip resolve and clear waiting for the
+  // complementary bottom-strip resolve/clear so 2-tile EDRAM resolves coalesce into whole-surface hand-overs.
+  struct PendingStripResolve {
+    HostTexture *dest = nullptr;
+    int32_t src[4] = {};
+    int32_t dest_x = 0, dest_y = 0;
+    uint64_t generation = 0;
+    uint64_t writes = 0;
+    uint64_t sig = 0;
+    bool words = false;
+  } pending_strip;
+  struct DeferredStripClear {
+    bool active = false;
+    int32_t rect[4] = {};
+    uint32_t flags = 0;
+    float color[4] = {};
+    float depth = 1.0f;
+    uint32_t stencil = 0;
+  } deferred_strip_clear;
   // banjo-nx (2026-10-28, banjo_renut_clear_repeat; from sa2-nx's sa2_renut_clear_repeat, credit sa2-nx; render/draw.cpp
   // ClearTargets): the last whole clear's values and the image (generation) and writes it left; a whole clear of the same
   // values while these still hold writes nothing new.

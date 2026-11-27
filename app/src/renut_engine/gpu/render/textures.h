@@ -131,6 +131,15 @@ struct HostTexture {
   std::unique_ptr<plume::RenderFramebuffer> depth_framebuffer;
   // banjo-nx (2026-10-18): a resolve destination as the target of DrawResolveCopy (draw.cpp), made at its first one.
   std::unique_ptr<plume::RenderFramebuffer> copy_framebuffer;
+  // Sleeping_Dogs-nx (Phase 3): per-(mip, slice) render target views/framebuffers for direct subresource resolves on Deko3D.
+  struct SubresourceCopyTarget {
+    uint32_t level = 0;
+    uint32_t slice = 0;
+    std::unique_ptr<plume::RenderTextureView> view;
+    std::unique_ptr<plume::RenderFramebuffer> framebuffer;
+  };
+  std::vector<SubresourceCopyTarget> subresource_copy_targets;
+  uint32_t strip_pending_sources = 0;  // Sleeping_Dogs-nx (Phase 3): HostSurface::pending_strip count
   uint64_t resolves = 0;
   // banjo-nx (2026-10-19, banjo_renut_resolve_skip): the signature of the last resolve into it (render/draw.cpp), 0 once
   // anything else wrote it (an upload, a words copy).

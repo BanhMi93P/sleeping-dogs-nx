@@ -438,6 +438,9 @@ REXCVAR_DEFINE_BOOL(banjo_deko3d_color_handover, true, "Banjo/Enhancements",
                     "all), and at the target's next whole clear the texture takes that image and the target another. "
                     "Kameo's 512x512 render-to-texture loop, resolve-and-clear 12 times a frame, is never copied. Every "
                     "texel is the one the copy would write: same pixels. About 20 MB of GPU memory more");
+REXCVAR_DEFINE_BOOL(sd_renut_strip_handover, true, "Banjo/Enhancements",
+                    "deko3d renderer: defers top-strip partial resolves and clears so a matching bottom-strip "
+                    "resolve/clear coalesces into a whole-surface hand-over and clear (same pixels)");
 REXCVAR_DEFINE_BOOL(banjo_deko3d_scanout_handover, true, "Banjo/Enhancements",
                     "deko3d renderer: the frame's last resolve, left in the target's image (banjo_deko3d_color_handover), "
                     "is scanned out from there, not copied first. Same pixels");
@@ -951,6 +954,7 @@ std::atomic<uint64_t> g_words_lazy[3];  // banjo_renut_depth_words_lazy: not wri
 std::atomic<uint64_t> g_handover[10];   // banjo_deko3d_depth_handover (CountHandOver); [6] h4's binds that kept it,
 std::atomic<uint64_t> g_color_handover[10];  // kameo-nx (2026-11-03): CountColorHandOver
 std::atomic<uint64_t> g_color_not_left[5];   // kameo-nx (2026-11-03): CountColorNotLeft
+std::atomic<uint64_t> g_strip_handover[4];   // Sleeping_Dogs-nx (Phase 3): 0 colour, 1 depth, 2 fallback, 3 clears
                                         // [7-9] drawn after all by: a depth-writing draw's bind, a sample while bound, other
 std::atomic<uint64_t> g_fetch_misaligned[2];  // 2026-10-20: draws checked, draws off 16 bytes (CountFetchAlignment)
 std::atomic<uint64_t> g_device_swizzle[2];  // 2026-10-20: binds through the device's swizzle, frames with one
@@ -1772,6 +1776,15 @@ void StatsGameFrame() {
                 g_color_not_left[2].exchange(0, std::memory_order_relaxed), g_color_not_left[3].exchange(0, std::memory_order_relaxed),
                 g_color_not_left[4].exchange(0, std::memory_order_relaxed));
   }
+  if (StripHandOverOn()) {
+    const uint64_t sc = g_strip_handover[0].exchange(0, std::memory_order_relaxed);
+    const uint64_t sd = g_strip_handover[1].exchange(0, std::memory_order_relaxed);
+    const uint64_t sf = g_strip_handover[2].exchange(0, std::memory_order_relaxed);
+    const uint64_t sl = g_strip_handover[3].exchange(0, std::memory_order_relaxed);
+    if (sc || sd || sf || sl)
+      REXLOG_INFO("[renut] strip hand-over (sd_renut_strip_handover): {} colour, {} depth coalesced; {} fallback flushed; {} strip clears coalesced",
+                  sc, sd, sf, sl);
+  }
   // The generated code's self-checks (their "[verify]" line and any DIFFERENCE): banjo-nx's renderer reports them
   // in its own 10 s report; with Renut's renderer nobody did (package 27).
   banjo::CodegenChecksReport(static_cast<int>(since + 0.5));
@@ -2159,6 +2172,9 @@ void CountColorNotLeft(int why) {
 }
 void CountColorHandOver(int what) {
   g_color_handover[what].store(g_color_handover[what].load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+}
+void CountStripHandOver(int what) {
+  g_strip_handover[what].store(g_strip_handover[what].load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
 }
 
 bool DepthHandOverReadOnlyOn() {
@@ -2893,6 +2909,7 @@ void LatchTuning() {
   g_latched.small_captures = REXCVAR_GET(banjo_renut_small_captures);
   g_latched.delta_masks = REXCVAR_GET(banjo_renut_delta_masks);
   g_latched.delta_prefetch = REXCVAR_GET(banjo_renut_delta_prefetch);
+  g_latched.strip_handover = REXCVAR_GET(sd_renut_strip_handover);
   g_latched.counts = REXCVAR_GET(log_level) != "off" && REXCVAR_GET(banjo_renut_draw_counts);  // banjo-nx (2026-11-20, batch #4)
   g_latched.ready = true;  // banjo-nx (2026-11-20, batch #3): Latch() reads this one
   g_latched_ready.store(true, std::memory_order_release);

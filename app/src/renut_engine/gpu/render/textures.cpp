@@ -994,6 +994,11 @@ void Retire(HostTexture &t) {
   t.level0_slot = UINT32_MAX;
   Video::RetireLocked(std::move(t.level0_view));
   Video::RetireLocked(std::move(t.copy_framebuffer));  // banjo-nx (2026-10-18)
+  for (HostTexture::SubresourceCopyTarget &sct : t.subresource_copy_targets) {
+    Video::RetireLocked(std::move(sct.framebuffer));
+    Video::RetireLocked(std::move(sct.view));
+  }
+  t.subresource_copy_targets.clear();
   Video::RetireLocked(std::move(t.view));
   // blur-nx (2026-11-17, audit #4, blur_renut_texture_pool): the image Create made for it, back to the pool.
   if (t.texture && t.pool_texture == t.texture.get())
@@ -2107,6 +2112,8 @@ TextureBinding BindTextureLocked(u32 texture_va, const TextureFetch &device_fetc
   if (const int adjust = fetch.ExpAdjust())
     banjo::renut_gpu::CountExpAdjust(adjust);
   if (HostTexture *resolved = ResolvedAlias(texture_va, fetch, desc)) {
+    if (resolved->strip_pending_sources) [[unlikely]]
+      FlushStripPendingForDestLocked(resolved);
     resolved->used_frame = g_frame;
     if (resolved->words) {
       banjo::renut_gpu::CountDepthFloatSampled();  // banjo-nx (2026-10-18): a depth resolve's float target sampled
@@ -2309,6 +2316,8 @@ TextureBinding BindTextureLocked(u32 texture_va, const TextureFetch &device_fetc
                   g_frame, texture_va, t.width, t.height, u32(fetch.Format()), fetch.Tiled() ? ", tiled" : "");
     }
   }
+  if (t.strip_pending_sources) [[unlikely]]
+    FlushStripPendingForDestLocked(&t);
   if (t.words)
     DepthResolveReadLocked(t);  // vivapinata-nx (2026-11-12, vivapinata_depth_resolve_skip_unread): before its transition
   FlushResolveMipsLocked(t);  // banjo-nx (2026-10-28, banjo_renut_lazy_resolve_mips)

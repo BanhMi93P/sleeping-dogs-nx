@@ -1,1 +1,5 @@
 # Sleeping Dogs localized hot functions.
+82C0A570 XDK memcpy_large (hand native)
+82C0A9F8 XDK memcpy (hand native)
+82C0C4E0 XDK memset (hand native)
+82C0CC68 XDK exp (hand native)

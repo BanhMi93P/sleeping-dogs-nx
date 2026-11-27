@@ -2871,6 +2871,12 @@ inline bool HandOverSourceIsDrawTarget(const HostSurface *source) {
 void DepthHandOverBeforeBindLocked(HostSurface *surface,
                                    const plume::RenderRect *clear_rect,
                                    u32 clear_flags);
+inline void FlushStripIfNeededLocked(HostSurface *surface) {
+  if (surface &&
+      (surface->pending_strip.dest || surface->deferred_strip_clear.active))
+      [[unlikely]]
+    FlushStripPendingLocked(surface);
+}
 // banjo-nx (2026-10-28, GPU block, diagnostic): why the next MaterialiseLocked
 // draws (the hand-over line's causes): 7 a bind for a draw writing depth or
 // stencil, 8 a draw sampling it with its target bound, 9 other.
@@ -2894,12 +2900,14 @@ HandOverBeforeDrawLocked(const Targets &t, u32 depth_control,
   const bool sampled = banjo::renut_gpu::DepthHandOverSampledOn();
   g_handover_depth_readonly = sampled && !writes;
   for (uint32_t i = 0; i < t.color_count; ++i) {
+    FlushStripIfNeededLocked(t.colors[i]);
     if (t.colors[i]->handed) [[unlikely]] {
       g_materialise_cause = 7;
       DepthHandOverBeforeBindLocked(t.colors[i], nullptr, 0);
       g_materialise_cause = 9;
     }
   }
+  FlushStripIfNeededLocked(t.depth);
   if (sampled && writes && t.depth && t.depth->handed) [[unlikely]] {
     g_materialise_cause = 7;
     DepthHandOverBeforeBindLocked(t.depth, nullptr, 0);
@@ -2975,8 +2983,11 @@ bool GatherTargetsWords(const u32 *words, Targets &t) {
   if (t.depth &&
       banjo::renut_gpu::DepthRestoreOn()) { // sasrt-nx (2026-10-20): the EDRAM
                                             // depth restore
-    if (HostSurface *color = DepthRestoreSourceLocked(t.depth))
+    if (HostSurface *color = DepthRestoreSourceLocked(t.depth)) {
+      FlushStripIfNeededLocked(t.depth);
+      FlushStripIfNeededLocked(color);
       RestoreDepthFromColorLocked(t.depth, color);
+    }
   }
   return true;
 }
@@ -3165,9 +3176,15 @@ uint32_t ShaderProfileLabel(const Targets &t, const ShaderRecord *ps,
 
 // banjo-nx (2026-10-28, GPU block): 'depth_writes': the draw it binds for
 // writes depth or stencil (a clear's binds do).
-bool BindTargets(const Targets &t, bool depth_writes = true) {
+bool BindTargets(const Targets &t, bool depth_writes = true,
+                 bool from_clear = false) {
   ::renut::gpu::census::Scope census_scope(
       ::renut::gpu::census::kBindTargets); // blur-nx (2026-11-17)
+  if (!from_clear) {
+    for (uint32_t i = 0; i < t.color_count; ++i)
+      FlushStripIfNeededLocked(t.colors[i]);
+    FlushStripIfNeededLocked(t.depth);
+  }
   // kameo-nx (2026-11-03, banjo_deko3d_color_handover): a colour target holding
   // a resolve left in its image; a whole clear has given the image to the
   // destination by now (ClearTargets), and a draw has drawn it
@@ -3383,6 +3400,7 @@ void InheritEdramBeforeDrawLocked(const Targets &t, u32 color_mask,
     const bool dst_ms = target->samples != plume::RenderSampleCount::COUNT_1;
     // renut-ultimate: a resolve handed over in this target's image is drawn out
     // first; the copy writes the image.
+    FlushStripIfNeededLocked(target);
     if (target->handed)
       DepthHandOverBeforeBindLocked(target, nullptr, 0);
     HostSurface *const colors[] = {target};
@@ -14337,8 +14355,11 @@ int FastDrawLocked(const u8 *device_state, const DrawCall &call,
   if (!targets_changed && targets.depth &&
       g_surface_write_seq != f.sasrt_write_seq &&
       banjo::renut_gpu::DepthRestoreOn()) {
-    if (HostSurface *color = DepthRestoreSourceLocked(targets.depth))
+    if (HostSurface *color = DepthRestoreSourceLocked(targets.depth)) {
+      FlushStripIfNeededLocked(targets.depth);
+      FlushStripIfNeededLocked(color);
       RestoreDepthFromColorLocked(targets.depth, color);
+    }
   }
   HandOverBeforeDrawLocked(targets,
                            u32(device.dev().m_ControlPacket.DepthControl),
@@ -19415,6 +19436,89 @@ StreamCacheMemory StreamCacheMemoryLocked() {
 
 namespace {
 
+// Sleeping_Dogs-nx (Phase 3, sd_renut_strip_handover): targets holding a deferred Strip 0 resolve or clear.
+std::vector<HostSurface *> g_strip_pending;
+
+inline void EraseStripPendingSurfaceLocked(HostSurface *s) {
+  std::erase(g_strip_pending, s);
+}
+
+inline void TrackStripPendingSurfaceLocked(HostSurface *s) {
+  if (std::find(g_strip_pending.begin(), g_strip_pending.end(), s) ==
+      g_strip_pending.end())
+    g_strip_pending.push_back(s);
+}
+
+inline bool ClearValuesMatch(const HostSurface::DeferredStripClear &dc,
+                             u32 s_flags, const float color[4], float depth,
+                             u32 stencil) {
+  const bool check_color = (s_flags & 1u) && (dc.flags & 1u);
+  if (check_color) {
+    static const float kZero[4] = {0, 0, 0, 0};
+    const float *c = color ? color : kZero;
+    if (std::memcmp(dc.color, c, sizeof(dc.color)) != 0)
+      return false;
+  }
+  const bool check_z = (s_flags & 0x10u) && (dc.flags & 0x10u);
+  if (check_z && std::memcmp(&dc.depth, &depth, sizeof(depth)) != 0)
+    return false;
+  const bool check_s = (s_flags & 0x20u) && (dc.flags & 0x20u);
+  if (check_s && dc.stencil != (stencil & 0xFFu))
+    return false;
+  return true;
+}
+
+// Classifies a clear of one surface 's' (depth or color) when it has strip-handover state.
+// Returns: 0 = normal clear (flush s first if needed), 1 = deferred Strip 0, 2 = coalesced Strip 1 -> whole clear.
+int ClassifyStripClearLocked(HostSurface *s, u32 s_flags,
+                             const plume::RenderRect &rect,
+                             const float color[4], float depth, u32 stencil) {
+  if (s->pending_strip.dest) {
+    if (rect.left == 0 && rect.top == 0 && rect.right == int32_t(s->width) &&
+        rect.bottom == s->pending_strip.src[3]) {
+      static const float kZero[4] = {0, 0, 0, 0};
+      const float *c = color ? color : kZero;
+      if (!s->deferred_strip_clear.active) {
+        s->deferred_strip_clear.active = true;
+        s->deferred_strip_clear.rect[0] = rect.left;
+        s->deferred_strip_clear.rect[1] = rect.top;
+        s->deferred_strip_clear.rect[2] = rect.right;
+        s->deferred_strip_clear.rect[3] = rect.bottom;
+        s->deferred_strip_clear.flags = s_flags;
+        std::memcpy(s->deferred_strip_clear.color, c,
+                    sizeof(s->deferred_strip_clear.color));
+        s->deferred_strip_clear.depth = depth;
+        s->deferred_strip_clear.stencil = stencil & 0xFFu;
+        TrackStripPendingSurfaceLocked(s);
+        return 1;
+      }
+      if (s->deferred_strip_clear.rect[0] == rect.left &&
+          s->deferred_strip_clear.rect[1] == rect.top &&
+          s->deferred_strip_clear.rect[2] == rect.right &&
+          s->deferred_strip_clear.rect[3] == rect.bottom &&
+          ClearValuesMatch(s->deferred_strip_clear, s_flags, c, depth, stencil)) {
+        s->deferred_strip_clear.flags |= s_flags;
+        return 1;
+      }
+    }
+    return 0;
+  }
+  if (s->deferred_strip_clear.active) {
+    if (rect.left == 0 && rect.right == int32_t(s->width) &&
+        rect.top == s->deferred_strip_clear.rect[3] &&
+        rect.bottom == int32_t(s->height) &&
+        (s_flags & s->deferred_strip_clear.flags) != 0 &&
+        ClearValuesMatch(s->deferred_strip_clear, s_flags, color, depth,
+                         stencil)) {
+      s->deferred_strip_clear.active = false;
+      EraseStripPendingSurfaceLocked(s);
+      banjo::renut_gpu::CountStripHandOver(3);
+      return 2;
+    }
+  }
+  return 0;
+}
+
 // Clears on explicit targets (framebuffer bound as for a draw). A color clear
 // reaches the targets over the same EDRAM in other host formats too
 // (ColorAliasesLocked): on the console the clear writes the memory, whatever
@@ -19441,6 +19545,93 @@ void ClearTargets(const Targets &t, u32 flags, const plume::RenderRect &rect,
   }
   if (rect.right <= rect.left || rect.bottom <= rect.top)
     return;
+  // Sleeping_Dogs-nx (Phase 3, sd_renut_strip_handover): defer top-strip clears on surfaces holding a pending Strip 0
+  // resolve, and coalesce complementary bottom-strip clears into a whole-target clear.
+  plume::RenderRect eff_rect = rect;
+  bool any_strip_state = false;
+  for (uint32_t i = 0; i < t.color_count; ++i) {
+    if ((flags & (1u << i)) && (t.colors[i]->pending_strip.dest ||
+                                t.colors[i]->deferred_strip_clear.active)) {
+      any_strip_state = true;
+      break;
+    }
+  }
+  if (!any_strip_state && t.depth && (flags & 0x30) &&
+      (t.depth->pending_strip.dest || t.depth->deferred_strip_clear.active))
+    any_strip_state = true;
+  if (any_strip_state) {
+    uint32_t active_n = 0, deferred_n = 0, coalesced_n = 0;
+    int color_cls[d3d::kMaxRenderTargets] = {};
+    int depth_cls = 0;
+    for (uint32_t i = 0; i < t.color_count; ++i) {
+      if (!(flags & (1u << i)))
+        continue;
+      ++active_n;
+      color_cls[i] = ClassifyStripClearLocked(t.colors[i], 1u, rect, color,
+                                              depth, stencil);
+      if (color_cls[i] == 1)
+        ++deferred_n;
+      else if (color_cls[i] == 2)
+        ++coalesced_n;
+    }
+    if (t.depth && (flags & 0x30)) {
+      ++active_n;
+      depth_cls = ClassifyStripClearLocked(t.depth, flags & 0x30u, rect, color,
+                                           depth, stencil);
+      if (depth_cls == 1)
+        ++deferred_n;
+      else if (depth_cls == 2)
+        ++coalesced_n;
+    }
+    if (deferred_n == active_n)
+      return;
+    if (coalesced_n == active_n && active_n > 0) {
+      eff_rect = plume::RenderRect(0, 0, int32_t(t.width), int32_t(t.height));
+    } else if (deferred_n > 0 || coalesced_n > 0) {
+      for (uint32_t i = 0; i < t.color_count; ++i) {
+        if (!(flags & (1u << i)) || color_cls[i] == 1)
+          continue;
+        if (color_cls[i] == 0)
+          FlushStripIfNeededLocked(t.colors[i]);
+        Targets single;
+        single.colors[0] = t.colors[i];
+        single.color_count = 1;
+        single.width = t.colors[i]->width;
+        single.height = t.colors[i]->height;
+        single.scale = t.colors[i]->scale;
+        const plume::RenderRect srect =
+            color_cls[i] == 2
+                ? plume::RenderRect(0, 0, int32_t(single.width),
+                                    int32_t(single.height))
+                : plume::RenderRect(
+                      std::min(rect.left, int32_t(single.width)),
+                      std::min(rect.top, int32_t(single.height)),
+                      std::min(rect.right, int32_t(single.width)),
+                      std::min(rect.bottom, int32_t(single.height)));
+        ClearTargets(single, 1u, srect, color, depth, stencil);
+      }
+      if (t.depth && (flags & 0x30) && depth_cls != 1) {
+        if (depth_cls == 0)
+          FlushStripIfNeededLocked(t.depth);
+        Targets single;
+        single.depth = t.depth;
+        single.width = t.depth->width;
+        single.height = t.depth->height;
+        single.scale = t.depth->scale;
+        const plume::RenderRect drect =
+            depth_cls == 2
+                ? plume::RenderRect(0, 0, int32_t(single.width),
+                                    int32_t(single.height))
+                : plume::RenderRect(
+                      std::min(rect.left, int32_t(single.width)),
+                      std::min(rect.top, int32_t(single.height)),
+                      std::min(rect.right, int32_t(single.width)),
+                      std::min(rect.bottom, int32_t(single.height)));
+        ClearTargets(single, flags & 0x30u, drect, color, depth, stencil);
+      }
+      return;
+    }
+  }
   // banjo-nx (2026-10-21, internal resolution): colour and depth targets of
   // different scales (the HUD's UI target with the scene's depth, the
   // post-processing buffers at 1x with it) cleared one at a time, each at its
@@ -19449,7 +19640,7 @@ void ClearTargets(const Targets &t, u32 flags, const plume::RenderRect &rect,
     Targets colors = t;
     colors.depth = nullptr;
     if (flags & 0xF)
-      ClearTargets(colors, flags & 0xF, rect, color, depth, stencil);
+      ClearTargets(colors, flags & 0xF, eff_rect, color, depth, stencil);
     if (flags & 0x30) {
       Targets d;
       d.depth = t.depth;
@@ -19459,10 +19650,10 @@ void ClearTargets(const Targets &t, u32 flags, const plume::RenderRect &rect,
       d.guest_width = d3d::SurfaceWidth(t.depth->size_word);
       d.guest_height = d3d::SurfaceHeight(t.depth->size_word);
       const plume::RenderRect depth_rect(
-          std::min(rect.left, int32_t(d.width)),
-          std::min(rect.top, int32_t(d.height)),
-          std::min(rect.right, int32_t(d.width)),
-          std::min(rect.bottom, int32_t(d.height)));
+          std::min(eff_rect.left, int32_t(d.width)),
+          std::min(eff_rect.top, int32_t(d.height)),
+          std::min(eff_rect.right, int32_t(d.width)),
+          std::min(eff_rect.bottom, int32_t(d.height)));
       ClearTargets(d, flags & 0x30, depth_rect, color, depth, stencil);
     }
     return;
@@ -19487,12 +19678,12 @@ void ClearTargets(const Targets &t, u32 flags, const plume::RenderRect &rect,
   // banjo-nx (2026-10-19, banjo_deko3d_depth_handover): before the target is
   // bound for the clear.
   if (t.depth && t.depth->handed)
-    DepthHandOverBeforeBindLocked(t.depth, &rect, flags);
+    DepthHandOverBeforeBindLocked(t.depth, &eff_rect, flags);
   // kameo-nx (2026-11-03, banjo_deko3d_color_handover): a colour target this
   // clear fills: bit 0 of 'clear_flags' is its own.
   for (uint32_t i = 0; i < t.color_count; ++i) {
     if (t.colors[i]->handed) [[unlikely]]
-      DepthHandOverBeforeBindLocked(t.colors[i], &rect, (flags >> i) & 1u);
+      DepthHandOverBeforeBindLocked(t.colors[i], &eff_rect, (flags >> i) & 1u);
   }
   if (t.depth && (flags & 0x20)) { // sasrt-nx's SasrtWarnStencilOnD32f inside
                                    // it (rr6-nx, 2026-11-09)
@@ -19502,10 +19693,10 @@ void ClearTargets(const Targets &t, u32 flags, const plume::RenderRect &rect,
     t.depth->stencil_used = true;
     SasrtWarnStencilOnD32f(t.depth, true, first_stencil); // a clear
   }
-  if (!BindTargets(t))
+  if (!BindTargets(t, true, true))
     return;
   plume::RenderCommandList *cmd = State().command_list;
-  const plume::RenderRect host_rect = ScaleRect(rect, t.scale);
+  const plume::RenderRect host_rect = ScaleRect(eff_rect, t.scale);
   const plume::RenderColor clear_color(color[0], color[1], color[2], color[3]);
   // banjo-nx (2026-10-19, render-thread proposal 20): scratch vectors kept
   // between clears (render thread only).
@@ -19523,8 +19714,9 @@ void ClearTargets(const Targets &t, u32 flags, const plume::RenderRect &rect,
   // its own, g_next_generation).
   const bool repeat_on = ClearRepeatOn();
   const auto whole = [&](const HostSurface *s) {
-    return rect.left <= 0 && rect.top <= 0 && rect.right >= int32_t(s->width) &&
-           rect.bottom >= int32_t(s->height);
+    return eff_rect.left <= 0 && eff_rect.top <= 0 &&
+           eff_rect.right >= int32_t(s->width) &&
+           eff_rect.bottom >= int32_t(s->height);
   };
   for (uint32_t i = 0; i < t.color_count; ++i) {
     if (!(flags & (1u << i)))
@@ -19532,7 +19724,7 @@ void ClearTargets(const Targets &t, u32 flags, const plume::RenderRect &rect,
     HostSurface *c = t.colors[i];
     const bool is_whole = whole(c);
     const bool repeat =
-        repeat_on && is_whole && c->clear_known &&
+        repeat_on && c->clear_known &&
         c->clear_generation == c->generation && c->clear_writes == c->writes &&
         std::memcmp(c->clear_color, color, sizeof(c->clear_color)) == 0;
     ++c->writes;                          // banjo-nx (banjo_renut_resolve_skip)
@@ -19549,7 +19741,7 @@ void ClearTargets(const Targets &t, u32 flags, const plume::RenderRect &rect,
       ++g_clear_repeats;
     else
       cmd->clearColor(i, clear_color, &host_rect, 1);
-    c->clear_known = is_whole;
+    c->clear_known = is_whole || repeat;
     c->clear_generation = c->generation;
     c->clear_writes = c->writes;
     std::memcpy(c->clear_color, color, sizeof(c->clear_color));
@@ -19563,7 +19755,7 @@ void ClearTargets(const Targets &t, u32 flags, const plume::RenderRect &rect,
     // vivapinata-nx (2026-11-04, the white fog at the cuts): noted, and done
     // only where a resolve reads it (ResolveStateLocked).
     if (banjo::renut_gpu::EdramClearOverlapOn()) {
-      ColorEdramWipedLocked(c, rect, found);
+      ColorEdramWipedLocked(c, eff_rect, found);
       for (HostSurface *wiped : found) {
         wiped->edram_wiped = true;
         wiped->blur_wiped_seq =
@@ -19579,7 +19771,7 @@ void ClearTargets(const Targets &t, u32 flags, const plume::RenderRect &rect,
     HostSurface *d = t.depth;
     const bool zc = (flags & 0x10) != 0, sc = (flags & 0x20) != 0;
     const bool is_whole = whole(d);
-    const bool same = is_whole && d->clear_generation == d->generation &&
+    const bool same = d->clear_generation == d->generation &&
                       d->clear_writes == d->writes;
     // Only when every plane cleared (depth and/or stencil) is known to hold
     // that value.
@@ -19599,9 +19791,9 @@ void ClearTargets(const Targets &t, u32 flags, const plume::RenderRect &rect,
     // banjo-nx (banjo_renut_clear_repeat): what the target holds now; a plane
     // this clear left alone keeps what was known of it only while the image and
     // its writes are the ones that knowledge was of.
-    if (!is_whole) {
+    if (!is_whole && !repeat) {
       d->clear_depth_known = d->clear_stencil_known = false;
-    } else {
+    } else if (is_whole) {
       if (!same)
         d->clear_depth_known = d->clear_stencil_known = false;
       if (zc) {
@@ -19623,10 +19815,10 @@ void ClearTargets(const Targets &t, u32 flags, const plume::RenderRect &rect,
     a.height = alias->height;
     a.scale = alias->scale;
     const plume::RenderRect alias_rect(
-        std::min(rect.left, int32_t(alias->width)),
-        std::min(rect.top, int32_t(alias->height)),
-        std::min(rect.right, int32_t(alias->width)),
-        std::min(rect.bottom, int32_t(alias->height)));
+        std::min(eff_rect.left, int32_t(alias->width)),
+        std::min(eff_rect.top, int32_t(alias->height)),
+        std::min(eff_rect.right, int32_t(alias->width)),
+        std::min(eff_rect.bottom, int32_t(alias->height)));
     const uint64_t saved_serial = alias->bound_serial;
     if (alias_rect.right <= alias_rect.left ||
         alias_rect.bottom <= alias_rect.top || !BindTargets(a))
@@ -19812,7 +20004,8 @@ static bool ConvertibleResolveFormat(plume::RenderFormat f) {
     return false;
   }
 }
-bool ResolveCopyPossible(const HostSurface *surface, const HostTexture *dest);
+bool ResolveCopyPossible(const HostSurface *surface, const HostTexture *dest,
+                         bool allow_cube = false);
 
 std::vector<HostTexture *>
     g_handed; // destinations whose content is a target's current image
@@ -20046,6 +20239,8 @@ bool TakeImageLocked(HostTexture &d, HostSurface &s) {
 void DepthHandOverBeforeBindLocked(HostSurface *surface,
                                    const plume::RenderRect *clear_rect,
                                    u32 clear_flags) {
+  if (!clear_rect)
+    FlushStripIfNeededLocked(surface);
   if (!surface || !surface->handed)
     return;
   // A colour target: bit 0 of the flags says this clear fills it
@@ -20281,10 +20476,12 @@ bool RestoreDepthFromColorLocked(HostSurface *depth, HostSurface *color) {
   return true;
 }
 
-bool ResolveCopyPossible(const HostSurface *surface, const HostTexture *dest) {
+bool ResolveCopyPossible(const HostSurface *surface, const HostTexture *dest,
+                         bool allow_cube) {
   if (!State().resolve_copy_ps || !dest->texture || !dest->render_target ||
-      dest->host_format != surface->format ||
-      dest->dimension != TextureDimension::Tex2D || dest->stacked)
+      dest->host_format != surface->format || dest->stacked ||
+      (dest->dimension != TextureDimension::Tex2D &&
+       !(allow_cube && dest->dimension == TextureDimension::Cube)))
     return false;
   switch (surface->format) { // formats a texel load gives back exactly when
                              // written as a colour
@@ -20393,15 +20590,9 @@ bool DrawSampleGridResolveLocked(HostSurface *grid, HostTexture *dest,
 // 'split_surface', DrawResolveCopy's source with the split diagnostic on (its
 // parts 1 and 2 are marked here, part 0 there); null for none (the staging
 // sources).
-bool DrawCopyFromSlotLocked(uint32_t source_slot, HostTexture *dest,
-                            const plume::RenderRect &rect, uint32_t host_x,
-                            uint32_t host_y, float color_scale,
-                            const HostSurface *split_surface = nullptr) {
+plume::RenderPipeline *EnsureResolveCopyPipelineLocked(plume::RenderFormat format) {
   auto &s = State();
-  if (source_slot == kInvalidDescriptor || !s.resolve_copy_ps ||
-      !dest->texture || !dest->render_target)
-    return false;
-  auto &pipeline = s.resolve_copy_pipelines[uint32_t(dest->host_format)];
+  auto &pipeline = s.resolve_copy_pipelines[uint32_t(format)];
   if (!pipeline) {
     plume::RenderGraphicsPipelineDesc desc;
     desc.pipelineLayout = s.utility_layout.get();
@@ -20410,41 +20601,35 @@ bool DrawCopyFromSlotLocked(uint32_t source_slot, HostTexture *dest,
     desc.primitiveTopology = plume::RenderPrimitiveTopology::TRIANGLE_LIST;
     desc.cullMode = plume::RenderCullMode::NONE;
     desc.renderTargetCount = 1;
-    desc.renderTargetFormat[0] = dest->host_format;
+    desc.renderTargetFormat[0] = format;
     desc.renderTargetBlend[0] = plume::RenderBlendDesc::Copy();
     desc.depthTargetFormat = plume::RenderFormat::UNKNOWN;
     pipeline = s.device->createGraphicsPipeline(desc);
-    if (!pipeline)
-      return false;
-    pipeline->setName("renut resolve copy");
+    if (pipeline)
+      pipeline->setName("renut resolve copy");
   }
-  if (!dest->copy_framebuffer) {
-    const plume::RenderTexture *targets[] = {dest->texture.get()};
-    dest->copy_framebuffer =
-        s.device->createFramebuffer(plume::RenderFramebufferDesc(targets, 1));
-    if (!dest->copy_framebuffer)
-      return false;
-  }
-  plume::RenderCommandList *cmd = s.command_list;
-  const HostSurface *const surface = split_surface;
-  const bool split =
-      surface !=
-      nullptr; // renut-ultimate (2026-11-13, sasrt_gpu_diag_resolve_split)
-  TransitionTextureLocked(dest, plume::RenderTextureLayout::COLOR_WRITE);
-  if (split) [[unlikely]] {
-    gpu_profile::Mark(s, SasrtResolvePartLabel(surface, 1));
+  return pipeline.get();
+}
+
+void RecordResolveCopyLocked(plume::RenderCommandList *cmd,
+                             plume::RenderFramebuffer *fb, uint32_t fb_w,
+                             uint32_t fb_h, const plume::RenderRect &scissor,
+                             plume::RenderPipeline *pipeline,
+                             uint32_t source_slot, const plume::RenderRect &rect,
+                             uint32_t host_x, uint32_t host_y,
+                             float color_scale,
+                             const HostSurface *split_surface) {
+  auto &s = State();
+  if (split_surface) [[unlikely]] {
+    gpu_profile::Mark(s, SasrtResolvePartLabel(split_surface, 1));
     gpu_profile::CountDraw(
-        s, SasrtResolvePartLabel(surface, 1)); // its resolves a frame
+        s, SasrtResolvePartLabel(split_surface, 1)); // its resolves a frame
   }
-  cmd->setFramebuffer(dest->copy_framebuffer.get());
-  cmd->setViewports(plume::RenderViewport(0.0f, 0.0f, float(dest->alloc_width),
-                                          float(dest->alloc_height)));
-  cmd->setScissors(
-      plume::RenderRect(int32_t(host_x), int32_t(host_y),
-                        int32_t(host_x) + (rect.right - rect.left),
-                        int32_t(host_y) + (rect.bottom - rect.top)));
+  cmd->setFramebuffer(fb);
+  cmd->setViewports(plume::RenderViewport(0.0f, 0.0f, float(fb_w), float(fb_h)));
+  cmd->setScissors(scissor);
   cmd->setGraphicsPipelineLayout(s.utility_layout.get());
-  cmd->setPipeline(pipeline.get());
+  cmd->setPipeline(pipeline);
   cmd->setGraphicsDescriptorSet(s.texture_set.get(), 0);
   cmd->setGraphicsDescriptorSet(s.sampler_set.get(), 1);
   UtilityPush push{};
@@ -20457,8 +20642,79 @@ bool DrawCopyFromSlotLocked(uint32_t source_slot, HostTexture *dest,
   push.sampler_index = kPointClampSamplerSlot;
   cmd->setGraphicsPushConstants(0, &push, 0, sizeof(push));
   cmd->drawInstanced(3, 1, 0, 0);
-  if (split) [[unlikely]]
-    gpu_profile::Mark(s, SasrtResolvePartLabel(surface, 2));
+  if (split_surface) [[unlikely]]
+    gpu_profile::Mark(s, SasrtResolvePartLabel(split_surface, 2));
+}
+
+plume::RenderFramebuffer *
+GetSubresourceCopyFramebufferLocked(HostTexture *dest, uint32_t level,
+                                    uint32_t slice) {
+  for (const HostTexture::SubresourceCopyTarget &sct :
+       dest->subresource_copy_targets) {
+    if (sct.level == level && sct.slice == slice)
+      return sct.framebuffer.get();
+  }
+  auto &s = State();
+  plume::RenderTextureViewDesc vdesc =
+      plume::RenderTextureViewDesc::Texture2D(dest->host_format);
+  vdesc.mipSlice = level;
+  vdesc.mipLevels = 1;
+  vdesc.arrayIndex = slice;
+  vdesc.arraySize = 1;
+  std::unique_ptr<plume::RenderTextureView> view =
+      dest->texture->createTextureView(vdesc);
+  if (!view)
+    return nullptr;
+  const plume::RenderTexture *targets[] = {dest->texture.get()};
+  const plume::RenderTextureView *views[] = {view.get()};
+  plume::RenderFramebufferDesc fb_desc;
+  fb_desc.colorAttachments = targets;
+  fb_desc.colorAttachmentViews = views;
+  fb_desc.colorAttachmentsCount = 1;
+  std::unique_ptr<plume::RenderFramebuffer> fb =
+      s.device->createFramebuffer(fb_desc);
+  if (!fb) {
+    Video::RetireLocked(std::move(view));
+    return nullptr;
+  }
+  HostTexture::SubresourceCopyTarget entry;
+  entry.level = level;
+  entry.slice = slice;
+  entry.view = std::move(view);
+  entry.framebuffer = std::move(fb);
+  plume::RenderFramebuffer *result = entry.framebuffer.get();
+  dest->subresource_copy_targets.push_back(std::move(entry));
+  return result;
+}
+
+bool DrawCopyFromSlotLocked(uint32_t source_slot, HostTexture *dest,
+                            const plume::RenderRect &rect, uint32_t host_x,
+                            uint32_t host_y, float color_scale,
+                            const HostSurface *split_surface = nullptr) {
+  auto &s = State();
+  if (source_slot == kInvalidDescriptor || !s.resolve_copy_ps ||
+      !dest->texture || !dest->render_target)
+    return false;
+  plume::RenderPipeline *pipeline =
+      EnsureResolveCopyPipelineLocked(dest->host_format);
+  if (!pipeline)
+    return false;
+  if (!dest->copy_framebuffer) {
+    const plume::RenderTexture *targets[] = {dest->texture.get()};
+    dest->copy_framebuffer =
+        s.device->createFramebuffer(plume::RenderFramebufferDesc(targets, 1));
+    if (!dest->copy_framebuffer)
+      return false;
+  }
+  plume::RenderCommandList *cmd = s.command_list;
+  TransitionTextureLocked(dest, plume::RenderTextureLayout::COLOR_WRITE);
+  const plume::RenderRect scissor(
+      int32_t(host_x), int32_t(host_y),
+      int32_t(host_x) + (rect.right - rect.left),
+      int32_t(host_y) + (rect.bottom - rect.top));
+  RecordResolveCopyLocked(cmd, dest->copy_framebuffer.get(), dest->alloc_width,
+                          dest->alloc_height, scissor, pipeline, source_slot,
+                          rect, host_x, host_y, color_scale, split_surface);
   banjo::renut_gpu::CountDrawnResolve();
   // The draw path binds its own layout, pipeline, targets and viewport again.
   g_bound.framebuffer = nullptr;
@@ -20479,58 +20735,45 @@ bool DrawCopyToSubresourceLocked(uint32_t source_slot, HostTexture *dest,
     return false;
   const uint32_t level_w = std::max(1u, dest->alloc_width >> dest_level);
   const uint32_t level_h = std::max(1u, dest->alloc_height >> dest_level);
-  auto &pipeline = s.resolve_copy_pipelines[uint32_t(dest->host_format)];
-  if (!pipeline) {
-    plume::RenderGraphicsPipelineDesc desc;
-    desc.pipelineLayout = s.utility_layout.get();
-    desc.vertexShader = s.present_vs.get();
-    desc.pixelShader = s.resolve_copy_ps.get();
-    desc.primitiveTopology = plume::RenderPrimitiveTopology::TRIANGLE_LIST;
-    desc.cullMode = plume::RenderCullMode::NONE;
-    desc.renderTargetCount = 1;
-    desc.renderTargetFormat[0] = dest->host_format;
-    desc.renderTargetBlend[0] = plume::RenderBlendDesc::Copy();
-    desc.depthTargetFormat = plume::RenderFormat::UNKNOWN;
-    pipeline = s.device->createGraphicsPipeline(desc);
-    if (!pipeline)
-      return false;
-    pipeline->setName("renut resolve copy");
+  plume::RenderPipeline *pipeline =
+      EnsureResolveCopyPipelineLocked(dest->host_format);
+  if (!pipeline)
+    return false;
+  plume::RenderCommandList *cmd = s.command_list;
+  const int32_t copy_w = rect.right - rect.left;
+  const int32_t copy_h = rect.bottom - rect.top;
+  const plume::RenderRect scissor(int32_t(host_x), int32_t(host_y),
+                                  int32_t(host_x) + copy_w,
+                                  int32_t(host_y) + copy_h);
+  // Sleeping_Dogs-nx (Phase 3): render directly into a single-mip/single-slice 2D view of Tex2D/Cube on Deko3D so
+  // cubemap faces and mip-chain resolves avoid scratch copyTextureRegion (BXcm K BXrci full GPU stalls).
+  if (IsDeko3D() && z == 0 &&
+      (dest->dimension == TextureDimension::Tex2D ||
+       dest->dimension == TextureDimension::Cube) &&
+      !dest->stacked) {
+    if (plume::RenderFramebuffer *direct_fb =
+            GetSubresourceCopyFramebufferLocked(dest, dest_level, slice)) {
+      TransitionTextureLocked(dest, plume::RenderTextureLayout::COLOR_WRITE);
+      RecordResolveCopyLocked(cmd, direct_fb, level_w, level_h, scissor,
+                              pipeline, source_slot, rect, host_x, host_y,
+                              color_scale, split_surface);
+      banjo::renut_gpu::CountDrawnResolve();
+      g_bound.framebuffer = nullptr;
+      g_bound.pipeline = nullptr;
+      g_bound.layout = false;
+      g_bound.viewport_set = false;
+      return true;
+    }
   }
   plume::RenderFramebuffer *scratch_fb = nullptr;
   HostTexture *scratch =
       ResolveScratchLocked(dest->host_format, level_w, level_h, &scratch_fb);
   if (!scratch || !scratch_fb)
     return false;
-  plume::RenderCommandList *cmd = s.command_list;
-  const HostSurface *const surface = split_surface;
-  const bool split = surface != nullptr;
   TransitionTextureLocked(scratch, plume::RenderTextureLayout::COLOR_WRITE);
-  if (split) [[unlikely]] {
-    gpu_profile::Mark(s, SasrtResolvePartLabel(surface, 1));
-    gpu_profile::CountDraw(s, SasrtResolvePartLabel(surface, 1));
-  }
-  const int32_t copy_w = rect.right - rect.left;
-  const int32_t copy_h = rect.bottom - rect.top;
-  const plume::RenderRect scissor(int32_t(host_x), int32_t(host_y),
-                                  int32_t(host_x) + copy_w,
-                                  int32_t(host_y) + copy_h);
-  cmd->setFramebuffer(scratch_fb);
-  cmd->setViewports(
-      plume::RenderViewport(0.0f, 0.0f, float(level_w), float(level_h)));
-  cmd->setScissors(scissor);
-  cmd->setGraphicsPipelineLayout(s.utility_layout.get());
-  cmd->setPipeline(pipeline.get());
-  cmd->setGraphicsDescriptorSet(s.texture_set.get(), 0);
-  cmd->setGraphicsDescriptorSet(s.sampler_set.get(), 1);
-  UtilityPush push{};
-  push.scale[0] = color_scale;
-  push.scale[1] = 1.0f;
-  push.translate[0] = float(rect.left - int32_t(host_x));
-  push.translate[1] = float(rect.top - int32_t(host_y));
-  push.texture_index = source_slot;
-  push.sampler_index = kPointClampSamplerSlot;
-  cmd->setGraphicsPushConstants(0, &push, 0, sizeof(push));
-  cmd->drawInstanced(3, 1, 0, 0);
+  RecordResolveCopyLocked(cmd, scratch_fb, level_w, level_h, scissor, pipeline,
+                          source_slot, rect, host_x, host_y, color_scale,
+                          split_surface);
   TransitionTextureLocked(scratch, plume::RenderTextureLayout::COPY_SOURCE);
   TransitionTextureLocked(dest, plume::RenderTextureLayout::COPY_DEST);
   const plume::RenderBox box(scissor.left, scissor.top, scissor.right,
@@ -20540,8 +20783,6 @@ bool DrawCopyToSubresourceLocked(uint32_t source_slot, HostTexture *dest,
                                                     dest_level, slice),
       plume::RenderTextureCopyLocation::Subresource(scratch->texture.get()),
       host_x, host_y, z, &box);
-  if (split) [[unlikely]]
-    gpu_profile::Mark(s, SasrtResolvePartLabel(surface, 2));
   banjo::renut_gpu::CountDrawnResolve();
   g_bound.framebuffer = nullptr;
   g_bound.pipeline = nullptr;
@@ -20558,6 +20799,7 @@ bool DrawResolveCopy(HostSurface *surface, HostTexture *dest,
   // blur-nx (2026-11-10, port 76; its key 212: blur_renut_resolve_keep_dest):
   // 'convert', a destination kept in another format (ResolveTarget): the texel
   // load gives the source's values, the target's format stores them.
+  const bool direct_sub = IsDeko3D() && z == 0 && dest_level < dest->mip_levels;
   if (convert ? !(s.resolve_copy_ps && dest->texture && dest->render_target &&
                   dest_level < dest->mip_levels &&
                   (dest->dimension == TextureDimension::Tex2D ||
@@ -20566,8 +20808,8 @@ bool DrawResolveCopy(HostSurface *surface, HostTexture *dest,
                   surface->samples == plume::RenderSampleCount::COUNT_1 &&
                   ConvertibleResolveFormat(surface->format) &&
                   ConvertibleResolveFormat(dest->host_format))
-              : (!ResolveCopyPossible(surface, dest) || dest_level != 0 ||
-                 slice != 0 || z != 0))
+              : !(ResolveCopyPossible(surface, dest, direct_sub) &&
+                  (direct_sub || (dest_level == 0 && slice == 0 && z == 0))))
     return false;
   const uint32_t source_slot = SurfaceSampleSlotLocked(surface);
   if (source_slot == kInvalidDescriptor)
@@ -20577,7 +20819,8 @@ bool DrawResolveCopy(HostSurface *surface, HostTexture *dest,
   if (split) [[unlikely]]
     gpu_profile::Mark(s, SasrtResolvePartLabel(surface, 0));
   TransitionSurfaceLocked(surface, plume::RenderTextureLayout::SHADER_READ);
-  if (dest_level == 0 && slice == 0 && z == 0)
+  if (dest_level == 0 && slice == 0 && z == 0 &&
+      dest->dimension == TextureDimension::Tex2D)
     return DrawCopyFromSlotLocked(source_slot, dest, rect, host_x, host_y,
                                   color_scale, split ? surface : nullptr);
   return DrawCopyToSubresourceLocked(source_slot, dest, rect, host_x, host_y,
@@ -20621,6 +20864,8 @@ void SyncColorViewLocked(HostSurface *surface) {
                 surface->height, latest->format_word & 0x3F, latest->guest_va);
     return;
   }
+  FlushStripIfNeededLocked(latest);
+  FlushStripIfNeededLocked(surface);
   // renut-ultimate: a resolve handed over in this target's image is drawn out
   // first; the encode writes the image.
   if (surface->handed)
@@ -20709,6 +20954,101 @@ plume::RenderRect ClampRect(const ClearRect *rect, uint32_t width,
 }
 
 } // namespace
+
+void FlushStripPendingLocked(HostSurface *s) {
+  if (!s || (!s->pending_strip.dest && !s->deferred_strip_clear.active))
+    return;
+  const HostSurface::PendingStripResolve ps = s->pending_strip;
+  const HostSurface::DeferredStripClear dc = s->deferred_strip_clear;
+  s->pending_strip = {};
+  s->deferred_strip_clear = {};
+  if (ps.dest && ps.dest->strip_pending_sources)
+    --ps.dest->strip_pending_sources;
+  EraseStripPendingSurfaceLocked(s);
+
+  if (ps.dest) {
+    banjo::renut_gpu::CountStripHandOver(2);
+    HostTexture *d = ps.dest;
+    if (s->texture && d->texture && s->generation == ps.generation &&
+        s->writes == ps.writes && Video::EnsureCommandListLocked()) {
+      const ClearRect src_rect{ps.src[0], ps.src[1], ps.src[2], ps.src[3]};
+      bool resolved = false;
+      if (s->depth) {
+        resolved =
+            ResolveDepth(s, d, src_rect, ps.dest_x, ps.dest_y, ps.words);
+      } else {
+        if (d->handed_from || d->held_current)
+          MaterialiseLocked(*d, false);
+        const plume::RenderRect rect = ScaleRect(
+            plume::RenderRect(src_rect.x1, src_rect.y1, src_rect.x2,
+                              src_rect.y2),
+            s->scale);
+        const uint32_t host_x = uint32_t(s->scale.Coord(ps.dest_x));
+        const uint32_t host_y = uint32_t(s->scale.Coord(ps.dest_y));
+        resolved = DrawResolveCopy(s, d, rect, host_x, host_y);
+        if (!resolved) {
+          auto &st = State();
+          TransitionSurfaceLocked(s, plume::RenderTextureLayout::COPY_SOURCE);
+          TransitionTextureLocked(d, plume::RenderTextureLayout::COPY_DEST);
+          const plume::RenderBox box(rect.left, rect.top, rect.right,
+                                     rect.bottom);
+          st.command_list->copyTextureRegion(
+              plume::RenderTextureCopyLocation::Subresource(d->texture.get()),
+              plume::RenderTextureCopyLocation::Subresource(s->texture.get()),
+              host_x, host_y, 0, &box);
+          resolved = true;
+        }
+        TransitionTextureLocked(d, plume::RenderTextureLayout::SHADER_READ);
+        g_bound.framebuffer = nullptr;
+      }
+      if (resolved) {
+        d->resolve_signature = ps.sig;
+        d->words_current = ps.words;
+        d->last_source_generation = ps.generation;
+        d->last_source_writes = ps.writes;
+        d->last_src[0] = src_rect.x1;
+        d->last_src[1] = src_rect.y1;
+        d->last_src[2] = src_rect.x2;
+        d->last_src[3] = src_rect.y2;
+        d->last_dest_x = ps.dest_x;
+        d->last_dest_y = ps.dest_y;
+      } else {
+        d->resolve_signature = 0;
+      }
+    }
+  }
+
+  if (dc.active && s->texture && Video::EnsureCommandListLocked()) {
+    Targets t;
+    if (s->depth)
+      t.depth = s;
+    else
+      t.colors[t.color_count++] = s;
+    t.width = s->width;
+    t.height = s->height;
+    t.scale = s->scale;
+    const plume::RenderRect rect(dc.rect[0], dc.rect[1], dc.rect[2],
+                                 dc.rect[3]);
+    ClearTargets(t, dc.flags, rect, dc.color, dc.depth, dc.stencil);
+  }
+}
+
+void FlushStripPendingForDestLocked(HostTexture *dest) {
+  if (!dest || !dest->strip_pending_sources)
+    return;
+  std::vector<HostSurface *> matched;
+  for (HostSurface *s : g_strip_pending) {
+    if (s->pending_strip.dest == dest)
+      matched.push_back(s);
+  }
+  for (HostSurface *s : matched)
+    FlushStripPendingLocked(s);
+}
+
+void FlushAllStripPendingLocked() {
+  while (!g_strip_pending.empty())
+    FlushStripPendingLocked(g_strip_pending.back());
+}
 
 // banjo-nx (2026-11-21, banjo_renut_ui_scale_handover): called by ui_scale.cpp
 // before the UI upscale pass overwrites the target whole, taking the
@@ -21024,6 +21364,8 @@ uint32_t DepthHandOverSlotLocked(HostTexture &d,
 }
 
 void DepthHandOverForgetLocked(HostTexture &d) {
+  if (d.strip_pending_sources) [[unlikely]]
+    FlushStripPendingForDestLocked(&d);
   UnhandLocked(d);
   d.held_current = false;
   if (d.held) {
@@ -21070,6 +21412,95 @@ static uint64_t ResolveSignature(const HostSurface *surface,
   mix(uint64_t(uint32_t(dest_x)) | uint64_t(uint32_t(dest_y)) << 32);
   mix(uint64_t(level) | uint64_t(slice) << 32);
   return h ? h : 1;
+}
+
+bool StripHandOverEligibleLocked(const HostSurface *s, const HostTexture *d,
+                                 u32 slice, u32 z, u32 dest_level,
+                                 int exp_bias, bool words) {
+  if (!IsDeko3D() || !banjo::renut_gpu::StripHandOverOn() || slice != 0 ||
+      z != 0 || dest_level != 0 || exp_bias != 0 || words)
+    return false;
+  if (!s || !d || !s->texture ||
+      s->samples != plume::RenderSampleCount::COUNT_1 ||
+      d->width != s->width || d->height != s->height ||
+      d->scale != s->scale ||
+      d->alloc_width != s->scale.Size(s->width) ||
+      d->alloc_height != s->scale.Size(s->height) ||
+      d->dimension != TextureDimension::Tex2D || d->stacked ||
+      d->extra_levels != 0 || d->mip_levels != 1)
+    return false;
+  if (s->depth)
+    return banjo::renut_gpu::DepthHandOverOn();
+  return banjo::renut_gpu::ColorHandOverOn() && ResolveCopyPossible(s, d) &&
+         !(s->sasrt_fixed16 && banjo::renut_gpu::Fixed16ClampOn()) &&
+         !detail::ReadbackDestination(d) &&
+         !SampleGridResolveWantedLocked(s, d);
+}
+
+bool TryStripResolveLocked(HostSurface *surface, HostTexture *dest,
+                           const ClearRect &src, i32 dest_x, i32 dest_y,
+                           u32 slice, u32 z, u32 dest_level, int exp_bias,
+                           bool words, uint64_t sig) {
+  if (!StripHandOverEligibleLocked(surface, dest, slice, z, dest_level,
+                                    exp_bias, words))
+    return false;
+  // Case 1: Complementary bottom strip matching a deferred Strip 0 on the same surface -> coalesce into whole handover.
+  if (surface->pending_strip.dest == dest &&
+      surface->pending_strip.generation == surface->generation &&
+      surface->pending_strip.writes == surface->writes && src.x1 == 0 &&
+      src.x2 == int32_t(surface->width) &&
+      src.y1 == surface->pending_strip.src[3] &&
+      src.y2 == int32_t(surface->height) && dest_x == 0 &&
+      dest_y == src.y1) {
+    surface->pending_strip = {};
+    if (dest->strip_pending_sources)
+      --dest->strip_pending_sources;
+    if (!surface->deferred_strip_clear.active)
+      EraseStripPendingSurfaceLocked(surface);
+    const ClearRect whole_src{0, 0, int32_t(surface->width),
+                              int32_t(surface->height)};
+    if (HandOverResolveLocked(surface, dest, whole_src, 0, 0, false)) {
+      dest->resolve_signature =
+          ResolveSignature(surface, whole_src, 0, 0, 0, 0);
+      dest->words_current = false;
+      dest->last_source_generation = surface->generation;
+      dest->last_source_writes = surface->writes;
+      dest->last_src[0] = whole_src.x1;
+      dest->last_src[1] = whole_src.y1;
+      dest->last_src[2] = whole_src.x2;
+      dest->last_src[3] = whole_src.y2;
+      dest->last_dest_x = 0;
+      dest->last_dest_y = 0;
+      if (!surface->depth && !banjo::renut_gpu::ResolveKeepsTargetOn())
+        g_bound.framebuffer = nullptr;
+      banjo::renut_gpu::CountStripHandOver(surface->depth ? 1 : 0);
+      return true;
+    }
+    return false;
+  }
+  // Case 2: Start of a top-strip resolve covering (0,0)-(W,H_top) -> defer until bottom strip or flush.
+  if (!surface->pending_strip.dest && !surface->deferred_strip_clear.active &&
+      !surface->handed && src.x1 == 0 && src.y1 == 0 &&
+      src.x2 == int32_t(surface->width) && src.y2 > 0 &&
+      src.y2 < int32_t(surface->height) && dest_x == 0 && dest_y == 0) {
+    if (dest->strip_pending_sources)
+      FlushStripPendingForDestLocked(dest);
+    surface->pending_strip.dest = dest;
+    surface->pending_strip.src[0] = src.x1;
+    surface->pending_strip.src[1] = src.y1;
+    surface->pending_strip.src[2] = src.x2;
+    surface->pending_strip.src[3] = src.y2;
+    surface->pending_strip.dest_x = dest_x;
+    surface->pending_strip.dest_y = dest_y;
+    surface->pending_strip.generation = surface->generation;
+    surface->pending_strip.writes = surface->writes;
+    surface->pending_strip.sig = sig;
+    surface->pending_strip.words = words;
+    ++dest->strip_pending_sources;
+    TrackStripPendingSurfaceLocked(surface);
+    return true;
+  }
+  return false;
 }
 
 // blur-nx (2026-11-13, M-35): draw.h kResolveTargetWords.
@@ -21315,31 +21746,41 @@ void ResolveTargetsLocked(const u32 *targets, u32 flags,
             !(dest->width == 1 && dest->height == 1) && !dest->handed_from &&
             !dest->held_current && banjo::renut_gpu::DepthResolveSkipUnreadOn();
         if (banjo::renut_gpu::ResolveSkipOn() &&
-            dest->resolve_signature == sig) {
+            dest->resolve_signature == sig &&
+            surface->pending_strip.dest != dest) {
           banjo::renut_gpu::CountSkippedResolve(true);
-        } else if (skip_unread ||
-                   HandOverResolveLocked(surface, dest, src, dest_x, dest_y,
-                                         words) ||
-                   ResolveDepth(surface, dest, src, dest_x, dest_y, words)) {
-          dest->depth_skipped = skip_unread; // vivapinata-nx (2026-11-12)
-          if (skip_unread)
-            banjo::renut_gpu::CountDepthResolveSkip(0);
-          dest->resolve_signature = sig;
-          dest->words_current = words;
-          if (!dest->words_wanted && dest->words_probe < kDepthWordsProbe)
-            ++dest->words_probe;
-          if (!words)
-            banjo::renut_gpu::CountLazyWords(0);
-          dest->last_source_generation = surface->generation;
-          dest->last_source_writes = surface->writes;
-          dest->last_src[0] = src.x1;
-          dest->last_src[1] = src.y1;
-          dest->last_src[2] = src.x2;
-          dest->last_src[3] = src.y2;
-          dest->last_dest_x = dest_x;
-          dest->last_dest_y = dest_y;
+        } else if (TryStripResolveLocked(surface, dest, src, dest_x, dest_y,
+                                         dest_slice, 0, dest_level, 0, words,
+                                         sig)) {
+          // Deferred Strip 0 or coalesced Strip 1 -> whole handover.
         } else {
-          dest->resolve_signature = 0;
+          FlushStripIfNeededLocked(surface);
+          if (dest->strip_pending_sources) [[unlikely]]
+            FlushStripPendingForDestLocked(dest);
+          if (skip_unread ||
+              HandOverResolveLocked(surface, dest, src, dest_x, dest_y,
+                                    words) ||
+              ResolveDepth(surface, dest, src, dest_x, dest_y, words)) {
+            dest->depth_skipped = skip_unread; // vivapinata-nx (2026-11-12)
+            if (skip_unread)
+              banjo::renut_gpu::CountDepthResolveSkip(0);
+            dest->resolve_signature = sig;
+            dest->words_current = words;
+            if (!dest->words_wanted && dest->words_probe < kDepthWordsProbe)
+              ++dest->words_probe;
+            if (!words)
+              banjo::renut_gpu::CountLazyWords(0);
+            dest->last_source_generation = surface->generation;
+            dest->last_source_writes = surface->writes;
+            dest->last_src[0] = src.x1;
+            dest->last_src[1] = src.y1;
+            dest->last_src[2] = src.x2;
+            dest->last_src[3] = src.y2;
+            dest->last_dest_x = dest_x;
+            dest->last_dest_y = dest_y;
+          } else {
+            dest->resolve_signature = 0;
+          }
         }
       }
     } else if (HostTexture *dest = hb_rs.Time([&] {
@@ -21401,7 +21842,8 @@ void ResolveTargetsLocked(const u32 *targets, u32 flags,
         }
       }
       if (fits && banjo::renut_gpu::ResolveSkipOn() &&
-          dest->resolve_signature == sig) {
+          dest->resolve_signature == sig &&
+          surface->pending_strip.dest != dest) {
         // banjo-nx (2026-10-19, banjo_renut_resolve_skip): the same resolve of
         // an unchanged source is in dest already.
         banjo::renut_gpu::CountSkippedResolve(false);
@@ -21411,6 +21853,10 @@ void ResolveTargetsLocked(const u32 *targets, u32 flags,
           RGPU_WARN("[renut] resolve into {:08X} skipped: dest_level {} >= "
                     "mip_levels {}",
                     dest_texture_va, dest_level, dest->mip_levels);
+      } else if (fits && TryStripResolveLocked(surface, dest, src, dest_x,
+                                               dest_y, slice, z, dest_level,
+                                               exp_bias, false, sig)) {
+        // Deferred Strip 0 or coalesced Strip 1 -> whole colour handover.
       } else if (fits && slice == 0 && z == 0 && dest_level == 0 &&
                  dest->mip_levels == 1 && exp_bias == 0 &&
                  HandOverResolveLocked(surface, dest, src, dest_x, dest_y,
@@ -21423,6 +21869,9 @@ void ResolveTargetsLocked(const u32 *targets, u32 flags,
         if (!banjo::renut_gpu::ResolveKeepsTargetOn())
           g_bound.framebuffer = nullptr;
       } else if (fits) {
+        FlushStripIfNeededLocked(surface);
+        if (dest->strip_pending_sources) [[unlikely]]
+          FlushStripPendingForDestLocked(dest);
         // (Not left in the image: a destination holding other content has it
         // back or no longer needs it, as the depth path's HandOverResolveLocked
         // does; a level or slice of a stacked destination never holds any.)
@@ -21714,9 +22163,9 @@ void ResolveTargetsLocked(const u32 *targets, u32 flags,
                    banjo::renut_gpu::Fixed16ClampOn() &&
                    ResolveFixed16Locked(surface, dest, rect, host_x, host_y)) {
           // sasrt-nx (2026-10-20): drawn with the fixed-point range.
-        } else if (IsDeko3D() && banjo::renut_gpu::DrawResolvesOn() &&
-                   slice == 0 && z == 0 && dest_level == 0 &&
-                   DrawResolveCopy(surface, dest, rect, host_x, host_y)) {
+        } else if (IsDeko3D() && banjo::renut_gpu::DrawResolvesOn() && z == 0 &&
+                   DrawResolveCopy(surface, dest, rect, host_x, host_y, false,
+                                   1.0f, dest_level, slice, z)) {
           // banjo-nx (2026-10-18): drawn, not copied (deko3d).
         } else {
           TransitionSurfaceLocked(surface,
@@ -21834,6 +22283,7 @@ bool ReadRenderTargetLocked(const u8 *device_state, u32 source, u32 &width,
   auto &s = State();
   if (!s.target_readback_pipeline || !Video::EnsureCommandListLocked())
     return false;
+  FlushAllStripPendingLocked();
   SyncBound(s);
   const GuestDevice device(device_state);
   if (!device.valid() || source >= d3d::kMaxRenderTargets)
@@ -21978,6 +22428,7 @@ PresentImage FrontBufferImageLocked(u32 texture_va, const i32 scaler[4]) {
 }
 
 PresentImage FrontBufferImageLocked(u32 texture_va) {
+  FlushAllStripPendingLocked();
   PresentImage image;
   HostTexture *texture = FindHostTextureLocked(texture_va);
   if (!texture || !texture->texture || texture->slot == UINT32_MAX)

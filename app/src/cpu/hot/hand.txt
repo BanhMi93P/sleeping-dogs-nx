@@ -1,1 +1,5 @@
-# Sleeping Dogs hand-written natives.
+# Sleeping Dogs hand-written natives (verified via tools/xdk_sigmatch.py against XDK 2.0.11164).
+82C0A570 id=nbref_C111C0 exact=r3
+82C0A9F8 id=sd_memcpy_small exact=r3
+82C0C4E0 id=nbref_C116F0 exact=r3
+82C0CC68 id=sd_exp exact=f1

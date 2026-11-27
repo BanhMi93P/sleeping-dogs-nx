@@ -92,6 +92,7 @@ struct Latched {
   bool small_captures = false;
   bool delta_masks = false;
   bool delta_prefetch = false;  // bangaio-nx (2026-10-29, v6)
+  bool strip_handover = false;  // Sleeping_Dogs-nx (Phase 3): sd_renut_strip_handover
 };
 extern Latched g_latched;
 extern std::atomic<bool> g_latched_ready;
@@ -438,6 +439,9 @@ void CountFetchAlignment(bool aligned);
 // 3 resolves done after all (the target bound or gone, or the destination needed in its texture), 4 of them from a
 // taken image, 5 contents lost (none expected).
 [[gnu::always_inline]] inline bool DepthHandOverOn() { return Latch().depth_handover; }
+// Sleeping_Dogs-nx (Phase 3, sd_renut_strip_handover): coalesce 2-tile strip resolves/clears into whole hand-overs.
+[[gnu::always_inline]] inline bool StripHandOverOn() { return Latch().strip_handover; }
+void CountStripHandOver(int what);
 // banjo-nx (2026-10-28, GPU block): banjo_deko3d_depth_handover_readonly (A/B 64).
 bool DepthHandOverReadOnlyOn();
 // kameo-nx (2026-11-03, the GPU round from the third console run; docs/kameo-notes.md). A/B targets 73-79.

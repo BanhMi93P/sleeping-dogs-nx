@@ -29,6 +29,7 @@ struct ShaderCacheEntry;  // banjo-nx (2026-10-27): ShaderSortableByHash
 namespace renut::gpu {
 
 struct HostSurface;
+struct HostTexture;
 
 // banjo-nx (2026-10-19, render-thread proposal 1, banjo_renut_store_cards): whether no page of the guest range at
 // 'data' (physical memory, through any of its views) was written since interval 'proven' (CardsInterval at the time),
@@ -489,6 +490,9 @@ inline uint64_t RenderTicks() {
 }
 void InvalidateFastDrawLocked();
 void HandOverBeforeWholeWriteLocked(HostSurface *surface);  // banjo-nx (banjo_renut_ui_scale_handover)
+void FlushStripPendingLocked(HostSurface *surface);
+void FlushStripPendingForDestLocked(HostTexture *dest);
+void FlushAllStripPendingLocked();
 // banjo-nx (2026-10-28, per-draw night): a shader or vertex declaration record about to go (or a vertex shader's bound
 // declaration about to be replaced): the fast path's state only when it holds that record, and the stream memo (it names
 // records). The pipeline choices (cache entries, built pipelines: KeepShader keeps a record's host shader) stay.

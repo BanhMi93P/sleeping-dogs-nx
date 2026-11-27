@@ -72,7 +72,8 @@ enum : uint32_t {
   kFlush = 3,
   kAudioFilter = 4,
   kXAudioMix = 5,
-  kNatives = 6
+  kExp = 6,
+  kNatives = 7
 };
 extern uint8_t g_state[kNatives];
 uint8_t Init(uint32_t which);
@@ -261,6 +262,54 @@ template <class S>
 }
 
 }  // namespace n_nbref_C111C0
+
+// Sleeping Dogs XDK memcpy (no -8(r1) save of r3): r3 = dst, r4 = src, r5 = n; returns r3 unchanged.
+// Declines dst > src overlapping forward copy, wraparound, or non-32-bit upper bits in r5 (64-bit ctr).
+namespace n_sd_memcpy_small {
+
+template <class S>
+[[gnu::always_inline]] inline bool Native(PPCContext& __restrict ctx, uint8_t* base, [[maybe_unused]] S& s) {
+  if (!On(kMemcpy)) [[unlikely]] return false;
+  if (ctx.r5.u64 >> 32) [[unlikely]] return false;
+  const uint32_t dst = ctx.r3.u32, src = ctx.r4.u32, n = ctx.r5.u32;
+  s.Hand(kMemcpy, n);
+  if (n == 0) return true;
+  if (uint32_t(dst - src - 1u) < n - 1u) [[unlikely]] return false;  // dst > src, dst - src < n
+  if (!detail::Straight(dst, n) || !detail::Straight(src, n)) [[unlikely]] return false;
+  if (!s.Note(dst, n)) [[unlikely]] return true;
+  ::banjo::hot::Card(base, dst, n);
+  uint8_t* d = ::banjo::hot::Raw(base, dst);
+  const uint8_t* p = ::banjo::hot::Raw(base, src);
+  if (n <= 64) {
+    detail::CopySmall(d, p, n);
+  } else if (n <= 128) {
+    detail::CopyMedium(d, p, n);
+  } else if (uint32_t(src - dst) < n) {
+    std::memmove(d, p, n);
+  } else {
+    std::memcpy(d, p, n);
+  }
+  return true;
+}
+
+}  // namespace n_sd_memcpy_small
+
+// Sleeping Dogs XDK double exp(double): f1 = exp(f1), using the exact overflow/underflow bounds from 0x82F58780.
+namespace n_sd_exp {
+
+template <class S>
+[[gnu::always_inline]] inline bool Native(PPCContext& __restrict ctx, uint8_t* base, [[maybe_unused]] S& s) {
+  (void)base;
+  if (!On(kExp)) [[unlikely]] return false;
+  const double x = ctx.f1.f64;
+  if (std::isnan(x)) [[unlikely]] return false;
+  s.Hand(kExp, 1);
+  ctx.fpscr.disableFlushMode();
+  ctx.f1.f64 = (x >= 709.782712893385) ? INFINITY : (x <= -708.396418532265) ? 0.0 : std::exp(x);
+  return true;
+}
+
+}  // namespace n_sd_exp
 
 // sub_82C116F0 - XDK C runtime memset: r3 = dst, r4 = value (its low byte), r5 = n; r3 is not written.
 //
