@@ -101,7 +101,8 @@ enum : uint32_t {
   kSdFogLut = 8,
   kSdTileCull = 9,
   kSdCull = 10,
-  kNatives = 11
+  kSdHizRast = 11,
+  kNatives = 12
 };
 extern uint8_t g_state[kNatives];
 uint8_t Init(uint32_t which);
@@ -1219,16 +1220,11 @@ struct alignas(16) Vec4 {
 #if defined(__aarch64__) && defined(REX_VMX_FAST_ESTIMATES)
   const float e0 = vrsqrtes_f32(x);
   const float e1 = e0 * vrsqrtss_f32(x * e0, e0);
-  uint32_t xb;
-  std::memcpy(&xb, &x, 4);
-  float res;
-  // Positive finite float iff (xb - 1u) < 0x7F7FFFFFu (branchless fcsel).
-  asm("cmp %w[m], %w[hi]\n\t"
-      "fcsel %s[res], %s[e1], %s[e0], lo"
-      : [res] "=w"(res)
-      : [m] "r"(xb - 1u), [hi] "r"(0x7F7FFFFFu), [e1] "w"(e1), [e0] "w"(e0)
-      : "cc");
-  return res;
+  // Positive finite float iff (xb - 1u) < 0x7F7FFFFFu (pure SIMD, zero GPR fmov).
+  const uint32x2_t xv = vreinterpret_u32_f32(vdup_n_f32(x));
+  const uint32x2_t mask =
+      vclt_u32(vsub_u32(xv, vdup_n_u32(1u)), vdup_n_u32(0x7F7FFFFFu));
+  return vget_lane_f32(vbsl_f32(mask, vdup_n_f32(e1), vdup_n_f32(e0)), 0);
 #else
   return 1.0f / std::sqrt(x);
 #endif
@@ -1419,7 +1415,7 @@ BuildBonePalette(const uint8_t *base, uint32_t qst_bones,
   const float scl[4] = {ScaleConst(0x447FC000u), ScaleConst(0x447FC000u),
                         ScaleConst(0x43FF8000u), 0.0f};
   const Vec4 ns = {vmulq_f32(vld1q_f32(scl), nc.v)};
-  const int32x4_t ni = vcvtq_s32_f32(vrndnq_f32(ns.v));
+  const int32x4_t ni = vcvtnq_s32_f32(ns.v);
   const uint32x4_t nu_masked =
       vandq_u32(vreinterpretq_u32_s32(ni), vld1q_u32(kNrmPackMask));
   const uint32_t packed_n =
@@ -1429,7 +1425,7 @@ BuildBonePalette(const uint8_t *base, uint32_t qst_bones,
   const Vec4 tc = VClampSignedUnit(tan);
   const float32x4_t tw = vsetq_lane_f32(tan_w_sgn, tc.v, 3);
   const Vec4 ts = VMadd({tw}, VSplat(127.5f), VSplat(127.5f));
-  const uint32x4_t tu32 = vcvtq_u32_f32(vrndnq_f32(ts.v));
+  const uint32x4_t tu32 = vcvtnq_u32_f32(ts.v);
   const uint16x4_t tu16 = vqmovn_u32(tu32);
   const uint8x8_t tu8 = vqmovn_u16(vcombine_u16(tu16, tu16));
   const uint32x2_t t_be = vreinterpret_u32_u8(vrev32_u8(tu8));
@@ -1593,6 +1589,8 @@ RunVertexLoop(uint8_t *__restrict dst, const uint8_t *__restrict src_v,
   uint64_t cached_wp64 = 0ull;
   BoneMat cached_mat{};
   Vec4 cached_tan0{}, cached_tan1{};
+  uint32_t cached_s_idx = ~0u;
+  Vec4 cached_s_tan0{}, cached_s_tan1{};
 
   const uint8_t *vp = src_v;
   const uint8_t *wp = src_w;
@@ -1612,25 +1610,22 @@ RunVertexLoop(uint8_t *__restrict dst, const uint8_t *__restrict src_v,
     std::memcpy(&wp64, wp, 8);
     const uint8_t wb0 = uint8_t(wp64 >> 32);
 
-    // Unpack position (top 8 bytes: 4 x int16 BE / 4096.0, W=1.0).
+    // Unpack position, tangent, and normal from a single 16-byte load.
 #if defined(__aarch64__)
-    const int16x4_t pos16 = vreinterpret_s16_u8(vrev16_u8(vld1_u8(vp)));
+    const uint8x16_t v16 = vld1q_u8(vp);
+    const int16x4_t pos16 = vreinterpret_s16_u8(vrev16_u8(vget_low_u8(v16)));
     const float32x4_t pos_f =
         vmulq_n_f32(vcvtq_f32_s32(vmovl_s16(pos16)), 1.0f / 4096.0f);
     Vec4 pos_in = {vsetq_lane_f32(1.0f, pos_f, 3)};
 
-    uint32_t t_le;
-    std::memcpy(&t_le, vp + 12, 4);
-    const uint8x8_t tb8 = vrev32_u8(vreinterpret_u8_u32(vdup_n_u32(t_le)));
-    const uint32x4_t tu32 = vmovl_u16(vget_low_u16(vmovl_u8(tb8)));
+    const uint8x8_t hi8_rev = vrev32_u8(vget_high_u8(v16));
+    const uint32x4_t tu32 = vmovl_u16(vget_high_u16(vmovl_u8(hi8_rev)));
     Vec4 tan_raw = {
         vmulq_f32(vsubq_f32(vcvtq_f32_u32(tu32), c127_5.v), v_inv127_5)};
     const float tw_val = vgetq_lane_f32(tan_raw.v, 3);
 
-    uint32_t nw_le;
-    std::memcpy(&nw_le, vp + 8, 4);
-    const int32x4_t nw_v = vreinterpretq_s32_u8(
-        vrev32q_u8(vreinterpretq_u8_u32(vdupq_n_u32(nw_le))));
+    const int32x4_t nw_v =
+        vdupq_laneq_s32(vreinterpretq_s32_u8(vrev32q_u8(v16)), 2);
     const int32x4_t ni_v = vshlq_s32(vshlq_s32(nw_v, nrm_shl), nrm_sar);
     // inv_dec.v lane 3 is 0.0f so lane 3 output is guaranteed 0.0f.
     Vec4 nrm_in = {vmulq_f32(vcvtq_f32_s32(ni_v), inv_dec.v)};
@@ -1733,12 +1728,15 @@ RunVertexLoop(uint8_t *__restrict dst, const uint8_t *__restrict src_v,
       const uint8_t idx0 = uint8_t(i0 < max_bone ? i0 : max_bone);
       if constexpr (kHasTan) {
         if (wb0) {
-          Vec4 t0 = LoadBE4(tan_ptr + idx0 * 32u);
-          Vec4 t1 = LoadBE4(tan_ptr + idx0 * 32u + 16u);
+          if (idx0 != cached_s_idx) {
+            cached_s_idx = idx0;
+            cached_s_tan0 = LoadBE4(tan_ptr + idx0 * 32u);
+            cached_s_tan1 = LoadBE4(tan_ptr + idx0 * 32u + 16u);
+          }
           const float w0 = float(wb0) * inv255;
           const Vec4 vw0 = VSplat(w0);
-          t0 = VMul(t0, vw0);
-          t1 = VMul(t1, vw0);
+          Vec4 t0 = VMul(cached_s_tan0, vw0);
+          Vec4 t1 = VMul(cached_s_tan1, vw0);
           const Vec4 prod = FinishTanBuf(t0, t1, nrm_in);
           pos_w = Dp3Scalar(prod, VSplat(1.0f));
         }
@@ -2531,59 +2529,76 @@ template <int kBELane> [[gnu::always_inline]] inline float GetBE(Vec4 v) {
   return VMadd(SplatBE<3>(sc.c_cos), x6, c);
 }
 
-[[gnu::noinline, gnu::noclone]] inline void
-RenderSlice(uint8_t *__restrict row_ptr, Vec4 ang, Vec4 v109_step,
-            Vec4 v89_row1, Vec4 v90_rowstep, const SliceConst &__restrict sc) {
+struct TrigTable {
+  Vec4 sin_phi_r0[8];
+  Vec4 cos_phi_r0[8];
+  Vec4 sin_phi_r1[8];
+  Vec4 cos_phi_r1[8];
+  float theta[32];
+  float sin_th[32];
+  float dir_z[32];
+  bool same_phi;
+};
+
+[[gnu::always_inline]] inline void
+BuildTrigTable(TrigTable &__restrict tt, Vec4 ang, Vec4 v109_step,
+               Vec4 v89_row1, Vec4 v90_rowstep, Vec4 c_sin, Vec4 c_cos) {
+  SliceConst sc{};
+  sc.c_sin = c_sin;
+  sc.c_cos = c_cos;
+
   const float step_phi = GetBE<1>(v109_step);
   const Vec4 step_phi4 = VSplat(step_phi * 4.0f);
   const float phi_r0_init = GetBE<1>(ang);
   const float phi_r1_init = GetBE<1>(v90_rowstep);
   const Vec4 ramp = VSet4(0.0f, step_phi, 2.0f * step_phi, 3.0f * step_phi);
 
-  Vec4 sin_phi_r0[8], cos_phi_r0[8], sin_phi_r1[8], cos_phi_r1[8];
+  tt.same_phi = (phi_r0_init == phi_r1_init);
   Vec4 phi0 = VAdd(VSplat(phi_r0_init), ramp);
-  const bool same_phi = (phi_r0_init == phi_r1_init);
   Vec4 phi1 = VAdd(VSplat(phi_r1_init), ramp);
   for (int g = 0; g < 8; ++g) {
-    sin_phi_r0[g] = EvalSin4(phi0, sc);
-    cos_phi_r0[g] = EvalCos4(phi0, sc);
+    tt.sin_phi_r0[g] = EvalSin4(phi0, sc);
+    tt.cos_phi_r0[g] = EvalCos4(phi0, sc);
     phi0 = VAdd(phi0, step_phi4);
-    if (!same_phi) {
-      sin_phi_r1[g] = EvalSin4(phi1, sc);
-      cos_phi_r1[g] = EvalCos4(phi1, sc);
+    if (!tt.same_phi) {
+      tt.sin_phi_r1[g] = EvalSin4(phi1, sc);
+      tt.cos_phi_r1[g] = EvalCos4(phi1, sc);
       phi1 = VAdd(phi1, step_phi4);
     }
   }
 
-  // Row-invariant SliceConst scalars extracted once
+  float theta = GetBE<0>(ang);
+  float ang3 = GetBE<3>(ang);
+  const float row1_0 = GetBE<0>(v89_row1);
+  const float rowstep_0 = GetBE<0>(v90_rowstep);
+  for (uint32_t row = 0; row < 32u; ++row) {
+    const Vec4 th_a3 = VSetBE(theta, 0.0f, 0.0f, ang3);
+    const Vec4 sin_ta = EvalSin4(th_a3, sc);
+    const Vec4 cos_ta = EvalCos4(th_a3, sc);
+    tt.theta[row] = theta;
+    tt.sin_th[row] = GetBE<0>(sin_ta);
+    tt.dir_z[row] = GetBE<0>(cos_ta) * GetBE<3>(cos_ta);
+    theta = theta * row1_0 + rowstep_0;
+    ang3 = 0.0f;
+  }
+}
+
+[[gnu::noinline, gnu::noclone]] inline void
+RenderSlice(uint8_t *__restrict row_ptr, const TrigTable &__restrict tt,
+            const SliceConst &__restrict sc) {
   const float v_zero_s = 0.0f;
-  const Vec4 v_one = VSplat(1.0f);
-  const Vec4 v_255 = VSplat(255.0f);
   const float sp0_0 = GetBE<0>(sc.sp0);
   const float sp0_1 = GetBE<1>(sc.sp0);
   const float sp0_2 = GetBE<2>(sc.sp0);
   const float sp0_3 = GetBE<3>(sc.sp0);
   const float sp1_0 = GetBE<0>(sc.sp1);
   const float sp1_1 = GetBE<1>(sc.sp1);
-  const Vec4 sp1_2 = SplatBE<2>(sc.sp1);
-  const Vec4 sp1_3 = SplatBE<3>(sc.sp1);
-  const Vec4 v111_x = SplatBE<0>(sc.v111);
-  const Vec4 v111_y = SplatBE<1>(sc.v111);
   const float v111_z = GetBE<2>(sc.v111);
-  const float v61_3_s = GetBE<3>(sc.v61_p256);
-  const Vec4 v61_3 = VSplat(v61_3_s);
-  const Vec4 r_off_x = VSplat(GetBE<0>(sc.v117) - GetBE<0>(sc.v112));
-  const Vec4 r_off_y = VSplat(GetBE<1>(sc.v117) - GetBE<1>(sc.v112));
-  const Vec4 v115_0 = SplatBE<0>(sc.v115);
-  const Vec4 v116_0 = SplatBE<0>(sc.v116);
-  const Vec4 sp0_2v = VSplat(sp0_2);
   const float v118_s = GetBE<0>(sc.v118);
   const float sel0_base = GetBE<0>(sc.v61_p256);
   const float sel1_base = GetBE<1>(sc.v61_p256);
   const float sel2_base = GetBE<2>(sc.v61_p256);
   const float sel3_base = GetBE<3>(sc.v61_p256);
-  const float v122_3 = GetBE<3>(sc.v122);
-  const Vec4 pw_scale = VSplat(v122_3 * sp0_3);
   const float v63_0 = GetBE<0>(sc.v63);
   const float v63_1 = GetBE<1>(sc.v63);
   const float c_neg06_0 = GetBE<0>(sc.c_neg06);
@@ -2601,24 +2616,42 @@ RenderSlice(uint8_t *__restrict row_ptr, Vec4 ang, Vec4 v109_step,
   const float v122_c[3] = {GetBE<0>(sc.v122), GetBE<1>(sc.v122),
                            GetBE<2>(sc.v122)};
 
-  float theta = GetBE<0>(ang);
-  float ang3 = GetBE<3>(ang);
-  const float row1_0 = GetBE<0>(v89_row1);
-  const float rowstep_0 = GetBE<0>(v90_rowstep);
+#if defined(__aarch64__)
+  // Compact 4 packed vectors for slice constants so inner loop has zero [sp] spills.
+  const float32x4_t kA =
+      VSet4(GetBE<2>(sc.sp1), GetBE<3>(sc.sp1), GetBE<0>(sc.v115),
+            GetBE<0>(sc.v116))
+          .v;
+  const float32x4_t kB = VSet4(sp0_2, 1.0f, 255.0f, v111_z).v;
+  const float32x4_t kC =
+      VSet4(GetBE<0>(sc.v111), GetBE<1>(sc.v111), sel3_base,
+            GetBE<3>(sc.v122) * sp0_3)
+          .v;
+  const float32x4_t kD =
+      VSet4(GetBE<0>(sc.v117) - GetBE<0>(sc.v112),
+            GetBE<1>(sc.v117) - GetBE<1>(sc.v112), 0.0f, 0.0f)
+          .v;
+#else
+  const Vec4 v_one = VSplat(1.0f);
+  const Vec4 v_255 = VSplat(255.0f);
+  const Vec4 sp1_2 = SplatBE<2>(sc.sp1);
+  const Vec4 sp1_3 = SplatBE<3>(sc.sp1);
+  const Vec4 v111_x = SplatBE<0>(sc.v111);
+  const Vec4 v111_y = SplatBE<1>(sc.v111);
+  const Vec4 v61_3 = VSplat(sel3_base);
+  const Vec4 r_off_x = VSplat(GetBE<0>(sc.v117) - GetBE<0>(sc.v112));
+  const Vec4 r_off_y = VSplat(GetBE<1>(sc.v117) - GetBE<1>(sc.v112));
+  const Vec4 v115_0 = SplatBE<0>(sc.v115);
+  const Vec4 v116_0 = SplatBE<0>(sc.v116);
+  const Vec4 sp0_2v = VSplat(sp0_2);
+  const Vec4 pw_scale = VSplat(GetBE<3>(sc.v122) * sp0_3);
+#endif
 
   for (uint32_t row = 0; row < 32u; ++row) {
-    const Vec4 th_a3 = VSetBE(theta, 0.0f, 0.0f, ang3);
-    const Vec4 sin_ta = EvalSin4(th_a3, sc);
-    const Vec4 cos_ta = EvalCos4(th_a3, sc);
-    const float sin_th_s = GetBE<0>(sin_ta);
-    const float cos_th_s = GetBE<0>(cos_ta);
-    const float cos_a3_s = GetBE<3>(cos_ta);
-    const Vec4 sin_th = VSplat(sin_th_s);
-
-    const float k = std::clamp((theta - sp0_0) * sp0_1, 0.0f, 1.0f);
-    const Vec4 k2 = VSplat(k * k);
-    const float dir_z_row = cos_th_s * cos_a3_s;
-    const Vec4 v_dz_v111 = VSplat(dir_z_row * v111_z);
+    const float sin_th_s = tt.sin_th[row];
+    const float k = std::clamp((tt.theta[row] - sp0_0) * sp0_1, 0.0f, 1.0f);
+    const float k2_s = k * k;
+    const float dir_z_row = tt.dir_z[row];
 
     // Row-constant selection & unphased base color
     const bool active = !(v118_s > dir_z_row);
@@ -2635,25 +2668,24 @@ RenderSlice(uint8_t *__restrict row_ptr, Vec4 ang, Vec4 v109_step,
     const float w3 = std::clamp(sp1_0 * s0_0, 0.0f, 1.0f);
     const float wc0 = std::clamp(w0, 0.0f, 1.0f);
     const float wc2 = std::clamp(w2, 0.0f, 1.0f);
-    const Vec4 w3_v = VSplat(w3);
-    const Vec4 sel0_v = VSplat(sel0);
-    const Vec4 sel1_v = VSplat(sel1);
 
-    Vec4 base_col[3];
-    Vec4 diff_v122[3];
+    float base_col_s[3];
+    float diff_v122_s[3];
     for (int ch = 0; ch < 3; ++ch) {
       const float v41 = v124_c[ch] * w1 + v125_c[ch];
       const float c_lerp = v124_c[ch] * wc0 + v125_c[ch];
       float bc = (v62_c[ch] - c_lerp) * wc2 + c_lerp;
       bc = (v41 - bc) * w3 + bc;
-      base_col[ch] = VSplat(bc);
-      diff_v122[ch] = VSplat(v122_c[ch] - bc);
+      base_col_s[ch] = bc;
+      diff_v122_s[ch] = v122_c[ch] - bc;
     }
     const float fog_a = (v63_1 - v63_0) * w3 + v63_0;
     const float out_a_f = std::clamp(1.0f - fog_a, 0.0f, 1.0f) * 255.0f;
 
-    const Vec4 *sp_arr = (row == 0u || same_phi) ? sin_phi_r0 : sin_phi_r1;
-    const Vec4 *cp_arr = (row == 0u || same_phi) ? cos_phi_r0 : cos_phi_r1;
+    const Vec4 *sp_arr =
+        (row == 0u || tt.same_phi) ? tt.sin_phi_r0 : tt.sin_phi_r1;
+    const Vec4 *cp_arr =
+        (row == 0u || tt.same_phi) ? tt.cos_phi_r0 : tt.cos_phi_r1;
 
     uint8_t *p = row_ptr;
 #if defined(__aarch64__)
@@ -2678,6 +2710,83 @@ RenderSlice(uint8_t *__restrict row_ptr, Vec4 ang, Vec4 v109_step,
 #endif
     } else {
       const bool single_exp = (w3 == 0.0f) || (w3 == 1.0f) || (sel0 == sel1);
+#if defined(__aarch64__)
+      const float32x4_t v_base =
+          VSet4(base_col_s[0], base_col_s[1], base_col_s[2], sel0).v;
+      const float32x4_t v_diff =
+          VSet4(diff_v122_s[0], diff_v122_s[1], diff_v122_s[2], sel1).v;
+      const float32x4_t v_row =
+          VSet4(w3, dir_z_row * v111_z, k2_s, sin_th_s).v;
+      const float32x4_t sel_src = (w3 == 1.0f) ? v_diff : v_base;
+      const float32x4_t v_one = vdupq_laneq_f32(kB, 1);
+
+      for (int g = 0; g < 8; ++g) {
+        const float32x4_t dx = vmulq_laneq_f32(cp_arr[g].v, v_row, 3);
+        const float32x4_t dy = vmulq_laneq_f32(sp_arr[g].v, v_row, 3);
+        float32x4_t dp = vfmaq_laneq_f32(vdupq_laneq_f32(v_row, 1), dy, kC, 1);
+        dp = vfmaq_laneq_f32(dp, dx, kC, 0);
+        const float32x4_t dp_neg =
+            vfmaq_laneq_f32(vdupq_laneq_f32(kA, 1), dp, kA, 0);
+        const float32x4_t dp_sq = vmulq_f32(dp_neg, vabsq_f32(dp_neg));
+
+        const float32x4_t rx =
+            vfmsq_laneq_f32(vdupq_laneq_f32(kD, 0), dx, kC, 2);
+        const float32x4_t ry =
+            vfmsq_laneq_f32(vdupq_laneq_f32(kD, 1), dy, kC, 2);
+        const float32x4_t r2 = vfmaq_f32(vmulq_f32(ry, ry), rx, rx);
+        const float32x4_t r_dist = vsqrtq_f32(r2);
+        const float32x4_t r_alpha = VMinFp(
+            VMaxFp({vfmaq_laneq_f32(vdupq_laneq_f32(kA, 3), r_dist, kA, 2)},
+                   {vdupq_laneq_f32(kB, 0)}),
+            {v_one})
+            .v;
+
+        const float32x4_t k_phase =
+            Clamp01({vmulq_laneq_f32(dp_sq, v_row, 2)}).v;
+        const float32x4_t pw = vmulq_laneq_f32(k_phase, kC, 3);
+
+        auto eval_ch = [&]<int Ch>() -> uint32x4_t {
+          const float32x4_t col_v =
+              vfmaq_laneq_f32(vdupq_laneq_f32(v_base, Ch), pw, v_diff, Ch);
+          float32x4_t fog;
+          if (single_exp) {
+            fog = vsubq_f32(
+                v_one, Exp2Poly({vmulq_laneq_f32(col_v, sel_src, 3)}).v);
+          } else {
+            const float32x4_t e1 =
+                Exp2Poly({vmulq_laneq_f32(col_v, v_base, 3)}).v;
+            const float32x4_t e2 =
+                Exp2Poly({vmulq_laneq_f32(col_v, v_diff, 3)}).v;
+            const float32x4_t a1 = vsubq_f32(v_one, e1);
+            const float32x4_t a2 = vsubq_f32(v_one, e2);
+            fog = vfmaq_laneq_f32(a1, vsubq_f32(a2, a1), v_row, 0);
+          }
+          const float32x4_t out_c = vmulq_laneq_f32(
+              Clamp01({vmulq_f32(r_alpha, fog)}).v, kB, 2);
+          return vcvtq_u32_f32(out_c);
+        };
+        const uint32x4_t r32 = eval_ch.template operator()<0>();
+        const uint32x4_t g32 = eval_ch.template operator()<1>();
+        const uint32x4_t b32 = eval_ch.template operator()<2>();
+        const uint32x4_t packed = vorrq_u32(
+            a_u32,
+            vorrq_u32(vshlq_n_u32(r32, 8),
+                      vorrq_u32(vshlq_n_u32(g32, 16), vshlq_n_u32(b32, 24))));
+        vst1q_u32(reinterpret_cast<uint32_t *>(p), packed);
+        p += 16;
+      }
+#else
+      const Vec4 sin_th = VSplat(sin_th_s);
+      const Vec4 k2 = VSplat(k2_s);
+      const Vec4 v_dz_v111 = VSplat(dir_z_row * v111_z);
+      const Vec4 w3_v = VSplat(w3);
+      const Vec4 sel0_v = VSplat(sel0);
+      const Vec4 sel1_v = VSplat(sel1);
+      Vec4 base_col[3], diff_v122[3];
+      for (int ch = 0; ch < 3; ++ch) {
+        base_col[ch] = VSplat(base_col_s[ch]);
+        diff_v122[ch] = VSplat(diff_v122_s[ch]);
+      }
       const Vec4 sel_single = (w3 == 1.0f) ? sel1_v : sel0_v;
       for (int g = 0; g < 8; ++g) {
         const Vec4 dx = VMul(cp_arr[g], sin_th);
@@ -2689,11 +2798,7 @@ RenderSlice(uint8_t *__restrict row_ptr, Vec4 ang, Vec4 v109_step,
         const Vec4 rx = VSub(r_off_x, VMul(dx, v61_3));
         const Vec4 ry = VSub(r_off_y, VMul(dy, v61_3));
         const Vec4 r2 = VMadd(rx, rx, VMul(ry, ry));
-#if defined(__aarch64__)
-        const Vec4 r_dist = {vsqrtq_f32(r2.v)};
-#else
         const Vec4 r_dist = VMul(r2, VRsqrte(r2));
-#endif
         const Vec4 r_alpha =
             VMinFp(VMaxFp(VMadd(r_dist, v115_0, v116_0), sp0_2v), v_one);
 
@@ -2718,17 +2823,6 @@ RenderSlice(uint8_t *__restrict row_ptr, Vec4 ang, Vec4 v109_step,
             out_c[ch] = VMul(Clamp01(VMul(r_alpha, fog)), v_255);
           }
         }
-#if defined(__aarch64__)
-        const uint32x4_t r32 = vcvtq_u32_f32(out_c[0].v);
-        const uint32x4_t g32 = vcvtq_u32_f32(out_c[1].v);
-        const uint32x4_t b32 = vcvtq_u32_f32(out_c[2].v);
-        const uint32x4_t packed = vorrq_u32(
-            a_u32,
-            vorrq_u32(vshlq_n_u32(r32, 8),
-                      vorrq_u32(vshlq_n_u32(g32, 16), vshlq_n_u32(b32, 24))));
-        vst1q_u32(reinterpret_cast<uint32_t *>(p), packed);
-        p += 16;
-#else
         for (int i = 0; i < 4; ++i) {
           p[0] = a_u8;
           p[1] = uint8_t(out_c[0].f[i]);
@@ -2736,22 +2830,21 @@ RenderSlice(uint8_t *__restrict row_ptr, Vec4 ang, Vec4 v109_step,
           p[3] = uint8_t(out_c[2].f[i]);
           p += 4;
         }
-#endif
       }
+#endif
     }
-    theta = theta * row1_0 + rowstep_0;
-    ang3 = 0.0f;
     row_ptr += 256u;
   }
 }
 
-[[gnu::always_inline]] inline uint32_t AtomicIncBE32(uint8_t *base,
-                                                     uint32_t guest_va) {
+[[gnu::always_inline]] inline uint32_t AtomicAddBE32(uint8_t *base,
+                                                     uint32_t guest_va,
+                                                     uint32_t add) {
   uint32_t *p = reinterpret_cast<uint32_t *>(::banjo::hot::Raw(base, guest_va));
   uint32_t cur_raw = __atomic_load_n(p, __ATOMIC_RELAXED);
   for (;;) {
     const uint32_t cur = __builtin_bswap32(cur_raw);
-    const uint32_t next = cur + 1u;
+    const uint32_t next = cur + add;
     const uint32_t next_raw = __builtin_bswap32(next);
     if (__atomic_compare_exchange_n(p, &cur_raw, next_raw, true,
                                     __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
@@ -2759,6 +2852,11 @@ RenderSlice(uint8_t *__restrict row_ptr, Vec4 ang, Vec4 v109_step,
       return next;
     }
   }
+}
+
+[[gnu::always_inline]] inline uint32_t AtomicIncBE32(uint8_t *base,
+                                                     uint32_t guest_va) {
+  return AtomicAddBE32(base, guest_va, 1u);
 }
 
 [[gnu::always_inline]] inline bool Overlap(uint32_t a, uint64_t n, uint32_t b,
@@ -2872,6 +2970,21 @@ template <class S>
   const float v123_s = Lane0(v124_init);
   const float v91_s = Lane0(VRefp(VSub(v59_halfpi, SplatBE<3>(v124_init))));
 
+  const Vec4 ang0 = LoadBE4Rev(::banjo::hot::Raw(base, 0x82075E80u));
+  const Vec4 c_sin_init = LoadBE4Rev(::banjo::hot::Raw(base, 0x82075E40u));
+  const Vec4 c_cos_init = LoadBE4Rev(::banjo::hot::Raw(base, 0x82075E30u));
+  const Vec4 c_5e50_init = LoadBE4Rev(::banjo::hot::Raw(base, 0x82075E50u));
+  const Vec4 v111_init = LoadBE4Rev(r9 + 16u);
+  const Vec4 v112_init = LoadBE4Rev(jptr + 0u);
+  const Vec4 v122_init = LoadBE4Rev(r9 + 128u);
+  const Vec4 v125_init = LoadBE4Rev(r9 + 96u);
+  const Vec4 v124_sub = VSub(v124_init, v125_init);
+  const Vec4 r9_112_init = LoadBE4Rev(r9 + 112u);
+
+  TrigTable trig_table;
+  BuildTrigTable(trig_table, ang0, v109_step, v89_row1, v90_rowstep, c_sin_init,
+                 c_cos_init);
+
   do {
     const bool is_last = (slice == 31u);
 
@@ -2906,33 +3019,31 @@ template <class S>
     uint8_t *row_ptr = ::banjo::hot::Raw(base, out_slice);
     ::banjo::hot::Card(base, out_slice, 8192u);
 
-    // Populate SliceConst after bl exp / bl memset so no Vec4 lives across
-    // calls.
+    // Populate SliceConst after exp / memset so no Vec4 lives across calls.
     SliceConst sc{};
-    sc.c_sin = LoadBE4Rev(::banjo::hot::Raw(base, 0x82075E40u));
-    sc.c_cos = LoadBE4Rev(::banjo::hot::Raw(base, 0x82075E30u));
-    sc.c_5e50 = LoadBE4Rev(::banjo::hot::Raw(base, 0x82075E50u));
+    sc.c_sin = c_sin_init;
+    sc.c_cos = c_cos_init;
+    sc.c_5e50 = c_5e50_init;
     sc.c_neg06 =
         VSetBE(ScaleConst(0xBF19999Au), 0.0f, ScaleConst(0xBF19999Au), 0.0f);
-    sc.v111 = LoadBE4Rev(r9 + 16u);
-    sc.v112 = LoadBE4Rev(jptr + 0u);
+    sc.v111 = v111_init;
+    sc.v112 = v112_init;
     sc.v115 = VSetBE(f1_sf, f31_s, f31_s, f31_s);
     sc.v116 = VSetBE(f4_sf, f31_s, f31_s, f31_s);
     sc.v117 = VSetBE(ScaleConst(fb7), ScaleConst(fb6), f4_sf, f1_sf);
-    sc.v122 = LoadBE4Rev(r9 + 128u);
-    sc.v125 = LoadBE4Rev(r9 + 96u);
-    sc.v124 = VSub(LoadBE4Rev(r9 + 80u), sc.v125);
+    sc.v122 = v122_init;
+    sc.v125 = v125_init;
+    sc.v124 = v124_sub;
     sc.v62 = is_last ? VSetBE(ScaleConst(fb13), ScaleConst(fb12),
                               ScaleConst(fb11), f28_s)
-                     : LoadBE4Rev(r9 + 112u);
+                     : r9_112_init;
     sc.v63 = VSetBE(f3_exp, f2_exp, f31_s, f31_s);
     sc.v61_p256 = VSetBE(f8_neg, f11_neg, f29_sf, f0_s);
     sc.sp0 = VSetBE(v123_s, v91_s, f0_in, f4_c);
     sc.sp1 = VSetBE(f23_val, is_last ? f18_val : f19_val, fb3_s, fb2_s);
     sc.v118 = is_last ? VSplat(f5_31) : VSplat(-1.0f);
 
-    const Vec4 ang0 = LoadBE4Rev(::banjo::hot::Raw(base, 0x82075E80u));
-    RenderSlice(row_ptr, ang0, v109_step, v89_row1, v90_rowstep, sc);
+    RenderSlice(row_ptr, trig_table, sc);
 
     slice = AtomicIncBE32(base, atomic_ptr) - 1u;
   } while (slice < slice_limit);
@@ -3435,6 +3546,26 @@ TestBoxHiZ(float32x4_t center, float32x4_t hx, float32x4_t hy, float32x4_t hz,
 #endif
 
 template <class C, class S>
+[[gnu::noinline]] static uint32_t
+AllocBucket(PPCContext &__restrict ctx, uint8_t *base, S &s, uint32_t r1_orig,
+            uint32_t alloc_ptr) {
+  ctx.r1.u32 = r1_orig - 128u;
+  ctx.r3.u64 = alloc_ptr;
+  ctx.r4.u64 = 128u;
+  ctx.r5.u64 = 128u;
+  C::sub_82257A90(ctx, base, s);
+  ctx.r1.u32 = r1_orig;
+  if (s.Stopped())
+    return 0u;
+  const uint32_t bucket_va = ctx.r3.u32;
+  if (bucket_va == 0u)
+    return 0u;
+  if (!s.Note(bucket_va + 8u, 120u) || !s.Note(bucket_va + 4u, 4u))
+    return 0u;
+  return bucket_va;
+}
+
+template <class C, class S>
 [[gnu::noinline]] static bool Run(PPCContext &__restrict ctx, uint8_t *base,
                                   [[maybe_unused]] S &s) {
   if (!On(kSdCull)) [[unlikely]]
@@ -3478,6 +3609,10 @@ template <class C, class S>
   ctx.fpscr.enableFlushMode();
 
   auto claim_batch_idx = [&]() -> uint32_t {
+    if (!s.Open() && (atomic_counter_ptr & 3u) == 0u &&
+        detail::Straight(atomic_counter_ptr, 4u)) {
+      return sd_fog_lut::AtomicAddBE32(base, atomic_counter_ptr, 1u);
+    }
     ctx.r3.u64 = atomic_counter_ptr;
     ctx.r4.u64 = 1u;
     C::sub_82857658(ctx, base, s);
@@ -3758,9 +3893,16 @@ template <class C, class S>
             const sd_skin::Vec4 diag = sd_skin::VSub(c[7], c[0]);
             const float d2 = sd_skin::Dp3Scalar(diag, diag);
             const float c2_len = sd_skin::Dp3Scalar(center, center);
+#if defined(__aarch64__)
+            const float32x2_t dc2 = vset_lane_f32(c2_len, vdup_n_f32(d2), 1);
+            const float32x2_t dc_len = vsqrt_f32(vmax_f32(dc2, vdup_n_f32(0.0f)));
+            const float diag_len = vget_lane_f32(dc_len, 0);
+            const float center_dist = vget_lane_f32(dc_len, 1);
+#else
             const float diag_len = (d2 > 0.0f) ? std::sqrt(d2) : 0.0f;
             const float center_dist =
                 (c2_len > 0.0f) ? std::sqrt(c2_len) : 0.0f;
+#endif
             const float dist_to_box =
                 std::max(center_dist - diag_len * 0.5f, 0.0001f);
             const float denom = std::max(dist_to_box - near_dist_offset, 1.0f);
@@ -3843,20 +3985,8 @@ template <class C, class S>
                 flush_bucket(cur_outer);
                 if (s.Stopped())
                   return true;
-                ctx.r1.u32 = r1_orig - 128u;
-                ctx.r3.u64 = alloc_ptr;
-                ctx.r4.u64 = 128u;
-                ctx.r5.u64 = 128u;
-                C::sub_82257A90(ctx, base, s);
-                ctx.r1.u32 = r1_orig;
-                if (s.Stopped())
-                  return true;
-                bucket_va = ctx.r3.u32;
-                if (bucket_va == 0u) {
-                  return true;
-                }
-                if (!s.Note(bucket_va + 8u, 120u) ||
-                    !s.Note(bucket_va + 4u, 4u))
+                bucket_va = AllocBucket<C>(ctx, base, s, r1_orig, alloc_ptr);
+                if (bucket_va == 0u)
                   return true;
                 bucket_slot = 0u;
               }
@@ -3908,5 +4038,414 @@ Native(PPCContext &__restrict ctx, uint8_t *base, [[maybe_unused]] S &s) {
   return sd_cull::Run<C>(ctx, base, s);
 }
 } // namespace n_sd_cull_8232F3A0
+
+// ============================================================================
+// Hand-written NEON native for sub_82859D38 (128x128 Hi-Z triangle rasterizer).
+// Rasterizes one homogeneous triangle (v0=r4, v1=r5, v2=r6) into the 128x128
+// 8x8-block / 4x4-quad tiled big-endian int32 depth buffer **(uint32_t**)r3.
+// ============================================================================
+namespace sd_hiz_rast {
+
+[[gnu::always_inline]] inline uint32_t LoadBE32(const uint8_t *p) {
+  uint32_t v;
+  std::memcpy(&v, p, 4);
+#if defined(_MSC_VER)
+  return _byteswap_ulong(v);
+#else
+  return __builtin_bswap32(v);
+#endif
+}
+
+[[gnu::always_inline]] inline float LoadBEf32(const uint8_t *p) {
+  const uint32_t u = LoadBE32(p);
+  float f;
+  std::memcpy(&f, &u, 4);
+  return f;
+}
+
+[[gnu::always_inline]] inline void StoreBE32(uint8_t *p, uint32_t v) {
+#if defined(_MSC_VER)
+  const uint32_t be = _byteswap_ulong(v);
+#else
+  const uint32_t be = __builtin_bswap32(v);
+#endif
+  std::memcpy(p, &be, 4);
+}
+
+[[gnu::always_inline]] inline float ScaleConst(uint32_t bits) {
+  float f;
+  std::memcpy(&f, &bits, 4);
+  return f;
+}
+
+[[gnu::always_inline]] inline double FMulS(double a, double b) {
+  return double(float(a * b));
+}
+[[gnu::always_inline]] inline double FAddS(double a, double b) {
+  return double(float(a + b));
+}
+[[gnu::always_inline]] inline double FSubS(double a, double b) {
+  return double(float(a - b));
+}
+[[gnu::always_inline]] inline double FDivS(double a, double b) {
+  return double(float(a / b));
+}
+[[gnu::always_inline]] inline double FMaddS(double a, double b, double c) {
+  return double(float(std::fma(a, b, c)));
+}
+
+[[gnu::always_inline]] inline int32_t TopLeftBias(int32_t dx, int32_t dy) {
+  const int32_t adx = (dx < 0) ? -dx : dx;
+  const uint32_t ca = uint32_t(adx) >= 256u ? 1u : 0u;
+  const uint32_t t1 = (~(256u ^ uint32_t(adx))) >> 31;
+  const uint32_t c_edge =
+      ((t1 + ca) & 1u) & ((uint32_t(-dy) & ~uint32_t(dy)) >> 31);
+  return int32_t(c_edge | (uint32_t(dx) >> 31));
+}
+
+template <class S>
+[[gnu::noinline]] static bool Run(PPCContext &__restrict ctx, uint8_t *base,
+                                  [[maybe_unused]] S &s) {
+  if (!On(kSdHizRast)) [[unlikely]]
+    return false;
+  if (s.Open()) [[unlikely]]
+    return false;
+
+  const uint32_t obj_va = ctx.r3.u32;
+  const uint32_t v0_va = ctx.r4.u32;
+  const uint32_t v1_va = ctx.r5.u32;
+  const uint32_t v2_va = ctx.r6.u32;
+  if (!detail::Straight(v0_va, 16u) || !detail::Straight(v1_va, 16u) ||
+      !detail::Straight(v2_va, 16u) || !detail::Straight(obj_va, 4u))
+      [[unlikely]]
+    return false;
+
+  const uint8_t *p0 = ::banjo::hot::Raw(base, v0_va);
+  const uint8_t *p1 = ::banjo::hot::Raw(base, v1_va);
+  const uint8_t *p2 = ::banjo::hot::Raw(base, v2_va);
+
+  const float x0 = LoadBEf32(p0 + 0u);
+  const float y0 = LoadBEf32(p0 + 4u);
+  const float w0 = LoadBEf32(p0 + 12u);
+  const float x1 = LoadBEf32(p1 + 0u);
+  const float y1 = LoadBEf32(p1 + 4u);
+  const float w1 = LoadBEf32(p1 + 12u);
+  const float x2 = LoadBEf32(p2 + 0u);
+  const float y2 = LoadBEf32(p2 + 4u);
+  const float w2 = LoadBEf32(p2 + 12u);
+
+  float f12 = x2 * y1;
+  float f8 = y1 * w0;
+  float f7 = x0 * y2;
+  float f4 = x1 * y0;
+  float f6 = w2 * y0;
+  float f27 = y2 * w1;
+  float f26 = x0 * w1;
+  float f25 = x1 * w2;
+
+  float f2 = std::fmaf(x1, y2, -f12);
+  f8 = std::fmaf(w1, y0, -f8);
+  f12 = x2 * w0;
+  float f31 = std::fmaf(x2, y0, -f7);
+  float f1 = std::fmaf(x0, y1, -f4);
+  f7 = std::fmaf(y2, w0, -f6);
+  f6 = std::fmaf(w2, y1, -f27);
+  float s5 = std::fmaf(x1, w0, -f26);
+  float s4 = std::fmaf(x2, w1, -f25);
+  float t11 = w0 * f2;
+  float s3 = std::fmaf(x0, w2, -f12);
+  float s9 = std::fmaf(w2, f1, t11);
+  float det = std::fmaf(w1, f31, s9);
+  if (det < 1.0f)
+    return true;
+
+  const uint32_t buf_va = LoadBE32(::banjo::hot::Raw(base, obj_va));
+  if (!detail::Straight(buf_va, 65536u)) [[unlikely]]
+    return false;
+  s.Hand(kSdHizRast, 1u);
+
+  const float c_1_64 = ScaleConst(0x3C800000u);     // 0.015625f = 1/64
+  const float c_65536 = ScaleConst(0x47800000u);    // 65536.0f
+  const float c_neg16m = ScaleConst(0xCB800000u);   // -16777216.0f
+  const float c_pos16m = ScaleConst(0x4B800000u);   // +16777216.0f
+  const float c_neg65536 = ScaleConst(0xC7800000u); // -65536.0f
+
+  float d29 = f7 + f6;
+  float inv_det = 1.0f / det;
+  float d28 = s3 + s4;
+  float d27 = f31 + f2;
+
+  float e_dy0 = s5 * c_1_64;
+  float e_dx0 = f8 * c_1_64;
+  float e_dx1 = f6 * c_1_64;
+  float e_dx2 = f7 * c_1_64;
+  float e_dy1 = s4 * c_1_64;
+  float e_dy2 = s3 * c_1_64;
+
+  float n6 = f6 * -1.0f;
+  float n7 = f7 * -1.0f;
+  float f22 = f8 * -1.0f;
+  float n8 = d29 + f8;
+
+  float l1_0 = std::fabs(e_dx0) + std::fabs(e_dy0);
+  float l1_1 = std::fabs(e_dx1) + std::fabs(e_dy1);
+  float l1_2 = std::fabs(e_dx2) + std::fabs(e_dy2);
+
+  n6 = std::fmaf(s4, -1.0f, n6) + f2;
+  s3 = std::fmaf(s3, -1.0f, n7) + f31;
+  n7 = d28 + s5;
+  f22 = std::fmaf(s5, -1.0f, f22) + f1;
+  float a5 = d27 + f1;
+
+  n8 *= inv_det;
+  float m2 = n7 * inv_det;
+  float m7 = a5 * inv_det;
+
+  float inv0 = (1.0f / l1_0) * c_65536;
+  float inv1 = (1.0f / l1_1) * c_65536;
+  float inv2 = (1.0f / l1_2) * c_65536;
+
+  auto clamp_ec = [&](float e) -> int32_t {
+    float sl = e - c_neg16m;
+    float a = rex::ppc::GeZeroAnyMode(double(sl)) ? e : c_neg16m;
+    float sh = a - c_pos16m;
+    float b = rex::ppc::GeZeroAnyMode(double(sh)) ? c_pos16m : a;
+    return int32_t(rex::ppc::fctiwz(double(b)));
+  };
+
+  const int32_t dx[4] = {
+      int32_t(rex::ppc::fctiwz(double(inv0 * e_dx0))),
+      int32_t(rex::ppc::fctiwz(double(inv1 * e_dx1))),
+      int32_t(rex::ppc::fctiwz(double(inv2 * e_dx2))),
+      int32_t(rex::ppc::fctiwz(double((n8 * c_1_64) * c_neg65536))),
+  };
+  const int32_t dy[4] = {
+      int32_t(rex::ppc::fctiwz(double(inv0 * e_dy0))),
+      int32_t(rex::ppc::fctiwz(double(inv1 * e_dy1))),
+      int32_t(rex::ppc::fctiwz(double(inv2 * e_dy2))),
+      int32_t(rex::ppc::fctiwz(double((m2 * c_1_64) * c_neg65536))),
+  };
+
+  float t10 = n8 * -1.0f;
+  float wc = std::fmaf(m2, -1.0f, t10) + m7;
+  float zc = wc * c_65536;
+
+  int32_t c_val[4] = {
+      int32_t(uint32_t(clamp_ec(inv0 * f22)) + uint32_t(TopLeftBias(dx[0], dy[0]))),
+      int32_t(uint32_t(clamp_ec(inv1 * n6)) + uint32_t(TopLeftBias(dx[1], dy[1]))),
+      int32_t(uint32_t(clamp_ec(inv2 * s3)) + uint32_t(TopLeftBias(dx[2], dy[2]))),
+      int32_t(65536u - uint32_t(int32_t(rex::ppc::fctiwz(double(zc)))) +
+              uint32_t(TopLeftBias(dx[3], dy[3]))),
+  };
+
+  int32_t tie[4];
+  for (int i = 0; i < 4; ++i)
+    tie[i] = (dy[i] < 0 ? -dy[i] : 0) + (dx[i] > 0 ? dx[i] : 0);
+
+  const int32_t base0[4] = {
+      int32_t((uint32_t(dy[0]) << 7) - uint32_t(dy[0]) + uint32_t(c_val[0])),
+      int32_t((uint32_t(dy[1]) << 7) - uint32_t(dy[1]) + uint32_t(c_val[1])),
+      int32_t((uint32_t(dy[2]) << 7) - uint32_t(dy[2]) + uint32_t(c_val[2])),
+      int32_t((uint32_t(dy[3]) << 7) - uint32_t(dy[3]) + uint32_t(c_val[3])),
+  };
+
+  uint8_t *hiz = ::banjo::hot::Raw(base, buf_va);
+  const int32_t tie32[4] = {int32_t(uint32_t(tie[0]) << 5),
+                            int32_t(uint32_t(tie[1]) << 5),
+                            int32_t(uint32_t(tie[2]) << 5),
+                            int32_t(uint32_t(tie[3]) << 5)};
+  const int32_t tie8[4] = {int32_t(uint32_t(tie[0]) << 3),
+                           int32_t(uint32_t(tie[1]) << 3),
+                           int32_t(uint32_t(tie[2]) << 3),
+                           int32_t(uint32_t(tie[3]) << 3)};
+  const int32_t tie4[4] = {int32_t(uint32_t(tie[0]) << 2),
+                           int32_t(uint32_t(tie[1]) << 2),
+                           int32_t(uint32_t(tie[2]) << 2),
+                           int32_t(uint32_t(tie[3]) << 2)};
+  bool wrote = false;
+
+#if defined(__aarch64__)
+  static constexpr int32_t k0123[4] = {0, 1, 2, 3};
+  static constexpr int32_t kCols32[4] = {0, 32, 64, 96};
+  static constexpr int32_t kCols8[4] = {0, 8, 16, 24};
+  static constexpr uint32_t kBit1248[4] = {1u, 2u, 4u, 8u};
+  const int32x4_t v0123 = vld1q_s32(k0123);
+  const int32x4_t v_cols32 = vld1q_s32(kCols32);
+  const int32x4_t v_cols8 = vld1q_s32(kCols8);
+  const uint32x4_t v_bit1248 = vld1q_u32(kBit1248);
+  const int32x4_t v_dx0_cols32 = vmulq_n_s32(v_cols32, dx[0]);
+  const int32x4_t v_dx1_cols32 = vmulq_n_s32(v_cols32, dx[1]);
+  const int32x4_t v_dx2_cols32 = vmulq_n_s32(v_cols32, dx[2]);
+  const int32x4_t v_dx3_cols32 = vmulq_n_s32(v_cols32, dx[3]);
+  const int32x4_t v_dx0_cols8 = vmulq_n_s32(v_cols8, dx[0]);
+  const int32x4_t v_dx1_cols8 = vmulq_n_s32(v_cols8, dx[1]);
+  const int32x4_t v_dx2_cols8 = vmulq_n_s32(v_cols8, dx[2]);
+  const int32x4_t v_dx3_cols8 = vmulq_n_s32(v_cols8, dx[3]);
+  const int32x4_t v_dy0 = vdupq_n_s32(dy[0]);
+  const int32x4_t v_dy1 = vdupq_n_s32(dy[1]);
+  const int32x4_t v_dy2 = vdupq_n_s32(dy[2]);
+  const int32x4_t v_dy3 = vdupq_n_s32(dy[3]);
+  const int32x4_t v_lx_dx0 = vmulq_n_s32(v0123, dx[0]);
+  const int32x4_t v_lx_dx1 = vmulq_n_s32(v0123, dx[1]);
+  const int32x4_t v_lx_dx2 = vmulq_n_s32(v0123, dx[2]);
+  const int32x4_t v_lx_dx3 = vmulq_n_s32(v0123, dx[3]);
+#endif
+
+  for (int by = 0; by < 4; ++by) {
+    const int py_b = by * 32;
+    const int32_t row_b0 =
+        int32_t(uint32_t(base0[0]) - uint32_t(py_b * dy[0]) + uint32_t(tie32[0]));
+    const int32_t row_b1 =
+        int32_t(uint32_t(base0[1]) - uint32_t(py_b * dy[1]) + uint32_t(tie32[1]));
+    const int32_t row_b2 =
+        int32_t(uint32_t(base0[2]) - uint32_t(py_b * dy[2]) + uint32_t(tie32[2]));
+    const int32_t row_b3 =
+        int32_t(uint32_t(base0[3]) - uint32_t(py_b * dy[3]) + uint32_t(tie32[3]));
+#if defined(__aarch64__)
+    const int32x4_t or_b = vorrq_s32(
+        vorrq_s32(vaddq_s32(vdupq_n_s32(row_b0), v_dx0_cols32),
+                  vaddq_s32(vdupq_n_s32(row_b1), v_dx1_cols32)),
+        vorrq_s32(vaddq_s32(vdupq_n_s32(row_b2), v_dx2_cols32),
+                  vaddq_s32(vdupq_n_s32(row_b3), v_dx3_cols32)));
+    uint32_t mask_b = vaddvq_u32(vandq_u32(vcgezq_s32(or_b), v_bit1248));
+    for (; mask_b; mask_b &= mask_b - 1u) {
+      const int bx = __builtin_ctz(mask_b);
+#else
+    for (int bx = 0; bx < 4; ++bx) {
+      const int px_b = bx * 32;
+      if ((int32_t(uint32_t(row_b0) + uint32_t(px_b * dx[0])) |
+           int32_t(uint32_t(row_b1) + uint32_t(px_b * dx[1])) |
+           int32_t(uint32_t(row_b2) + uint32_t(px_b * dx[2])) |
+           int32_t(uint32_t(row_b3) + uint32_t(px_b * dx[3]))) < 0)
+        continue;
+#endif
+      const int gx_base = bx * 4;
+      const int gy_base = by * 4;
+      for (int my = 0; my < 4; ++my) {
+        const int gy = gy_base + my;
+        const int py_m = gy * 8;
+        const int32_t row_m0 = int32_t(
+            uint32_t(base0[0]) + uint32_t(gx_base * 8 * dx[0]) -
+            uint32_t(py_m * dy[0]) + uint32_t(tie8[0]));
+        const int32_t row_m1 = int32_t(
+            uint32_t(base0[1]) + uint32_t(gx_base * 8 * dx[1]) -
+            uint32_t(py_m * dy[1]) + uint32_t(tie8[1]));
+        const int32_t row_m2 = int32_t(
+            uint32_t(base0[2]) + uint32_t(gx_base * 8 * dx[2]) -
+            uint32_t(py_m * dy[2]) + uint32_t(tie8[2]));
+        const int32_t row_m3 = int32_t(
+            uint32_t(base0[3]) + uint32_t(gx_base * 8 * dx[3]) -
+            uint32_t(py_m * dy[3]) + uint32_t(tie8[3]));
+#if defined(__aarch64__)
+        const int32x4_t or_m = vorrq_s32(
+            vorrq_s32(vaddq_s32(vdupq_n_s32(row_m0), v_dx0_cols8),
+                      vaddq_s32(vdupq_n_s32(row_m1), v_dx1_cols8)),
+            vorrq_s32(vaddq_s32(vdupq_n_s32(row_m2), v_dx2_cols8),
+                      vaddq_s32(vdupq_n_s32(row_m3), v_dx3_cols8)));
+        uint32_t mask_m = vaddvq_u32(vandq_u32(vcgezq_s32(or_m), v_bit1248));
+        for (; mask_m; mask_m &= mask_m - 1u) {
+          const int mx = __builtin_ctz(mask_m);
+#else
+        for (int mx = 0; mx < 4; ++mx) {
+          if ((int32_t(uint32_t(row_m0) + uint32_t(mx * 8 * dx[0])) |
+               int32_t(uint32_t(row_m1) + uint32_t(mx * 8 * dx[1])) |
+               int32_t(uint32_t(row_m2) + uint32_t(mx * 8 * dx[2])) |
+               int32_t(uint32_t(row_m3) + uint32_t(mx * 8 * dx[3]))) < 0)
+            continue;
+#endif
+          const int gx = gx_base + mx;
+          const uint32_t blk_off = uint32_t((gy * 64 + gx * 2) * 64);
+          for (int qy = 0; qy < 2; ++qy) {
+            const int py0 = gy * 8 + qy * 4;
+            for (int qx = 0; qx < 2; ++qx) {
+              const int px0 = gx * 8 + qx * 4;
+              const int32_t q0 = int32_t(uint32_t(base0[0]) +
+                                         uint32_t(px0 * dx[0]) -
+                                         uint32_t(py0 * dy[0]));
+              const int32_t q1 = int32_t(uint32_t(base0[1]) +
+                                         uint32_t(px0 * dx[1]) -
+                                         uint32_t(py0 * dy[1]));
+              const int32_t q2 = int32_t(uint32_t(base0[2]) +
+                                         uint32_t(px0 * dx[2]) -
+                                         uint32_t(py0 * dy[2]));
+              const int32_t q3 = int32_t(uint32_t(base0[3]) +
+                                         uint32_t(px0 * dx[3]) -
+                                         uint32_t(py0 * dy[3]));
+              if ((int32_t(uint32_t(q0) + uint32_t(tie4[0])) |
+                   int32_t(uint32_t(q1) + uint32_t(tie4[1])) |
+                   int32_t(uint32_t(q2) + uint32_t(tie4[2])) |
+                   int32_t(uint32_t(q3) + uint32_t(tie4[3]))) < 0)
+                continue;
+              const uint32_t quad_off =
+                  blk_off + uint32_t(qy * 2048 + qx * 64);
+#if defined(__aarch64__)
+              __builtin_prefetch(hiz + quad_off, 1, 1);
+              int32x4_t eA = vaddq_s32(vdupq_n_s32(q0), v_lx_dx0);
+              int32x4_t eB = vaddq_s32(vdupq_n_s32(q1), v_lx_dx1);
+              int32x4_t eC = vaddq_s32(vdupq_n_s32(q2), v_lx_dx2);
+              int32x4_t zV = vaddq_s32(vdupq_n_s32(q3), v_lx_dx3);
+              for (int ly = 0; ly < 4; ++ly) {
+                const uint32x4_t inside =
+                    vcgezq_s32(vorrq_s32(vorrq_s32(eA, eB), vorrq_s32(eC, zV)));
+                if (vmaxvq_u32(inside) != 0u) {
+                  uint8_t *rp = hiz + quad_off + uint32_t(ly * 16);
+                  const int32x4_t old_z =
+                      vreinterpretq_s32_u8(vrev32q_u8(vld1q_u8(rp)));
+                  const uint32x4_t pass =
+                      vandq_u32(inside, vcleq_s32(zV, old_z));
+                  if (vmaxvq_u32(pass) != 0u) {
+                    const int32x4_t out_z = vbslq_s32(pass, zV, old_z);
+                    vst1q_u8(rp, vrev32q_u8(vreinterpretq_u8_s32(out_z)));
+                    wrote = true;
+                  }
+                }
+                eA = vsubq_s32(eA, v_dy0);
+                eB = vsubq_s32(eB, v_dy1);
+                eC = vsubq_s32(eC, v_dy2);
+                zV = vsubq_s32(zV, v_dy3);
+              }
+#else
+              for (int ly = 0; ly < 4; ++ly) {
+                const uint32_t row_off = quad_off + uint32_t(ly * 16);
+                int32_t r0 = int32_t(uint32_t(q0) - uint32_t(ly * dy[0]));
+                int32_t r1 = int32_t(uint32_t(q1) - uint32_t(ly * dy[1]));
+                int32_t r2 = int32_t(uint32_t(q2) - uint32_t(ly * dy[2]));
+                int32_t r3 = int32_t(uint32_t(q3) - uint32_t(ly * dy[3]));
+                for (int lx = 0; lx < 4; ++lx) {
+                  if ((r0 | r1 | r2 | r3) >= 0) {
+                    const int32_t old_z =
+                        int32_t(LoadBE32(hiz + row_off + uint32_t(lx * 4)));
+                    if (r3 <= old_z) {
+                      StoreBE32(hiz + row_off + uint32_t(lx * 4), uint32_t(r3));
+                      wrote = true;
+                    }
+                  }
+                  r0 = int32_t(uint32_t(r0) + uint32_t(dx[0]));
+                  r1 = int32_t(uint32_t(r1) + uint32_t(dx[1]));
+                  r2 = int32_t(uint32_t(r2) + uint32_t(dx[2]));
+                  r3 = int32_t(uint32_t(r3) + uint32_t(dx[3]));
+                }
+              }
+#endif
+            }
+          }
+        }
+      }
+    }
+  }
+  if (wrote)
+    ::banjo::hot::Card(base, buf_va, 65536u);
+  return true;
+}
+
+} // namespace sd_hiz_rast
+
+namespace n_sd_hiz_rast_82859D38 {
+template <class S>
+[[gnu::always_inline]] inline bool
+Native(PPCContext &__restrict ctx, uint8_t *base, [[maybe_unused]] S &s) {
+  return sd_hiz_rast::Run(ctx, base, s);
+}
+} // namespace n_sd_hiz_rast_82859D38
 
 } // namespace banjo::hand

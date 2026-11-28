@@ -973,6 +973,7 @@ DrawCapture *CaptureDelta(u32 device_va, const DrawCall &call) {
   capture->call.up_indices = nullptr;
   const auto *bytes = reinterpret_cast<const u8 *>(device);
   CaptureStackHeaders(bytes, capture->stack_headers);  // blur-nx (2026-11-10, port 76; its key 215)
+  const auto &tuning = banjo::renut_gpu::Latch();
   if (c.device.load(std::memory_order_relaxed) != device) {
     // The chain's first draw (or a frame's): the whole device, which the render thread takes as its own.
     for (auto &mask : device->m_Pending)
@@ -985,6 +986,12 @@ DrawCapture *CaptureDelta(u32 device_va, const DrawCall &call) {
     ++c.rebases;
     c.bytes += d3d::kDeviceSnapshotSize;
   } else {
+    const u32 ab_off = banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed);
+    const bool small = tuning.small_captures && ab_off != 82;
+    const bool narrow = tuning.deltas_narrow;
+    const bool delta_masks = tuning.delta_masks && ab_off != 81;
+    const bool neon = tuning.neon_compare;
+    const bool delta_copies = DeltaCopiesOn();
     const uint64_t vs = c.vs | uint64_t(device->m_Pending[0]);
     const uint64_t ps = c.ps | uint64_t(device->m_Pending[1]);
     c.vs = c.ps = 0;
@@ -993,7 +1000,6 @@ DrawCapture *CaptureDelta(u32 device_va, const DrawCall &call) {
     std::vector<u8> &out = capture->state;
     // bangaio-nx (2026-10-29, banjo_renut_small_captures): into the chain's scratch, copied into the capture at its size
     // below; off, into the capture's own storage at its greatest size.
-    const bool small = SmallCapturesOn();
     if (!small && out.size() < kDeltaMaxBytes)
       out.resize(kDeltaMaxBytes);  // once per pooled capture: written below, never cleared
     u8 *const begin = small ? c.scratch : out.data();
@@ -1007,7 +1013,7 @@ DrawCapture *CaptureDelta(u32 device_va, const DrawCall &call) {
       if (size == kDeltaUnitBytes) {
         std::memcpy(c.shadow + at, bytes + at, kDeltaUnitBytes);
         std::memcpy(to, bytes + at, kDeltaUnitBytes);
-      } else if (DeltaCopiesOn()) {  // deadpool-nx
+      } else if (delta_copies) {  // deadpool-nx
         ShortChunkCopy(c.shadow + at, bytes + at, size);
         ShortChunkCopy(to, bytes + at, size);
       } else {
@@ -1018,8 +1024,7 @@ DrawCapture *CaptureDelta(u32 device_va, const DrawCall &call) {
       h.chunks[i / 64] |= uint64_t(1) << (i % 64);
       ++chunks;
     };
-    const bool narrow = DeltasNarrowOn();
-    if (DeltaMasksOn()) {
+    if (delta_masks) {
       // bangaio-nx (2026-10-29, banjo_renut_delta_masks): which chunks of each run differ, then those in order.
       const DeltaRuns &runs = narrow ? kDeltaReadRuns : kDeltaAllRuns;
       for (u32 r = 0; r < runs.count; ++r) {
@@ -1032,7 +1037,6 @@ DrawCapture *CaptureDelta(u32 device_va, const DrawCall &call) {
       }
     } else {
       const DeltaChunkList &list = narrow ? kDeltaReadChunks : kDeltaAllChunks;
-      const bool neon = NeonCompareOn();  // banjo-nx (from sa2-nx) (banjo_renut_neon_compare)
       for (u32 k = 0; k < list.count; ++k) {
         const u32 i = list.index[k];
         const u32 at = DeltaChunkOffset(i), size = DeltaChunkSize(i);
@@ -1044,7 +1048,7 @@ DrawCapture *CaptureDelta(u32 device_va, const DrawCall &call) {
     }
     for (const auto [dirty, base] : {std::pair{vs, kDeltaVertexF}, std::pair{ps, kDeltaPixelF}}) {
       ForEachGroupRun(dirty, [&](u32 first, u32 count) {
-        if (DeltaCopiesOn()) {  // deadpool-nx: a fixed-size copy a group
+        if (delta_copies) {  // deadpool-nx: a fixed-size copy a group
           const u8 *src = bytes + base + first * kDeltaUnitBytes;
           for (u32 k = 0; k < count; ++k, to += kDeltaUnitBytes, src += kDeltaUnitBytes)
             std::memcpy(to, src, kDeltaUnitBytes);
@@ -1058,15 +1062,18 @@ DrawCapture *CaptureDelta(u32 device_va, const DrawCall &call) {
     h.vs = vs;
     h.ps = ps;
     std::memcpy(begin, &h, sizeof(h));
-    if (small)
-      out.assign(begin, to);  // the capture's storage kept (a pooled vector keeps its capacity)
+    if (small) {
+      const size_t len = size_t(to - begin);
+      out.resize(len);  // the capture's storage kept without shrinking capacity
+      std::memcpy(out.data(), begin, len);
+    }
     capture->snapshot = SnapshotKind::Delta;
     ++c.deltas;
     c.bytes += uint64_t(to - begin);
     c.chunks += chunks;
     c.groups += uint64_t(std::popcount(vs) + std::popcount(ps));
   }
-  if (DeltasVerifyOn())
+  if (tuning.deltas_verify)
     capture->verify.assign(bytes, bytes + d3d::kDeviceSnapshotSize);
   else
     capture->verify.clear();
