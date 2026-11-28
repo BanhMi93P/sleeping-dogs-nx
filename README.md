@@ -221,8 +221,14 @@ Measured directly on Nintendo Switch hardware (`Wave 5D`, open-world Hong Kong g
 
 </div>
 
-- **Recommended `sys-clk` / `Horizon OC` sweet spot for handheld play:** **`CPU 1428–1581 MHz`**, **`GPU 537.6 MHz`**, **`RAM 1600 MHz`** gives smooth locked `30 FPS` at native `720p` (`Default Release` preset) with low heat and power draw.
+- **Recommended `sys-clk` / `Horizon OC` sweet spot for handheld play:** Overclocking **CPU to `1428 MHz`** (optionally up to `1581 MHz`, `GPU 460.8–537.6 MHz`, `RAM 1600 MHz`) is recommended for a smooth experience at native `720p`.
 - You can also tune `Draw Distance`, `Pedestrian Density`, `Traffic Density`, `Shadow Cascades`, and post-FX toggles live via the **`+` + `−`** menu.
+
+> [!NOTE]
+> **Known Issues & Notes (`v1.0.0`):**
+> - **Dynamic Resolution:** Enabling Dynamic Resolution (`banjo_renut_dynamic_resolution`) can currently cause graphical glitches/artifacts — leave it **Off** (default); this will be fixed in a future update.
+> - **Opening Chase Scene:** The opening chase sequence at the start of the game is very heavy and FPS will temporarily drop into the **20s (`2x FPS`)** before recovering during regular gameplay. Overclocking **CPU to `1428 MHz`** is recommended for smoother play.
+> - **Environment Shadows:** Environment shadows are currently missing/incomplete and will also be fixed in a future update.
 
 > [!CAUTION]
 > Overclocking pushes the console beyond stock specifications and you do so at your own risk. Monitor temperatures and keep backups before changing system clocks.
