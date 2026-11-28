@@ -1160,6 +1160,10 @@ void ApplyGuestCoreLayoutAtWait() {
 #endif
 }
 
+#if REX_PLATFORM_SWITCH
+extern "C" thread_local bool g_rex_yield_backoff_exempt;
+#endif
+
 X_STATUS XThread::Delay(uint32_t processor_mode, uint32_t alertable, uint64_t interval) {
   ApplyGuestCoreLayoutAtWait();  // dishonored-nx (sa2-nx's; port 103)
   int64_t timeout_ticks = interval;
@@ -1189,7 +1193,13 @@ X_STATUS XThread::Delay(uint32_t processor_mode, uint32_t alertable, uint64_t in
     }
   } else {
     if (timeout_ms == 0) {
-      if (priority_ <= rex::thread::ThreadPriority::kBelowNormal) {
+#if REX_PLATFORM_SWITCH
+      const bool sleep_low_prio =
+          priority_ <= rex::thread::ThreadPriority::kBelowNormal && !g_rex_yield_backoff_exempt;
+#else
+      const bool sleep_low_prio = priority_ <= rex::thread::ThreadPriority::kBelowNormal;
+#endif
+      if (sleep_low_prio) {
         rex::thread::Sleep(std::chrono::microseconds(100));
       } else {
         rex::thread::MaybeYield();

@@ -463,6 +463,21 @@ static sem_t* RexCreateAnonymousSemaphore() {
 // change state poke the wake points registered on them; QueueUserCallback pokes the one of the target thread.
 // Lifetime: owned by the waiter's stack; it is unregistered from every handle (which takes that handle's
 // registration mutex, so it also waits for a poker that is inside Poke) before it is destroyed.
+#if defined(__SWITCH__)
+// Use Horizon address wait directly so WaitMultiple/AlertableSleep avoid std::mutex + std::condition_variable
+// (condvarWaitTimeout / svcArbitrateUnlock overhead across thousands of multi-waits per second).
+struct WakePoint {
+  std::atomic<uint32_t> seq{0};
+  std::atomic<uint32_t> waiters{0};
+
+  void Poke() {
+    seq.fetch_add(1, std::memory_order_seq_cst);
+    if (waiters.load(std::memory_order_seq_cst) != 0) {
+      RexSwitchWakeAddress(reinterpret_cast<volatile uint32_t*>(&seq), -1);
+    }
+  }
+};
+#else
 struct WakePoint {
   std::mutex m;
   std::condition_variable cv;
@@ -474,6 +489,7 @@ struct WakePoint {
     cv.notify_all();
   }
 };
+#endif
 
 class PosixConditionBase {
  public:
@@ -547,7 +563,14 @@ class PosixConditionBase {
     if (timeout == std::chrono::milliseconds::max()) {
       lock.lock();
     } else {
+      int32_t try_spin = 0;
       while (!lock.try_lock()) {
+        if (++try_spin <= 32) {
+#if defined(__aarch64__)
+          asm volatile("yield" ::: "memory");
+#endif
+          continue;
+        }
         const auto now = std::chrono::steady_clock::now();
         if (now >= deadline) {
           return WaitResult::kTimeout;
@@ -629,6 +652,68 @@ class PosixConditionBase {
                         ? std::chrono::steady_clock::time_point::max()
                         : start_time + timeout;
 
+    // Reuse the allocation between polls; clear() releases the locks, not the memory.
+    thread_local std::vector<std::unique_lock<std::mutex>> thread_locks;
+    auto& locks = thread_locks;
+    struct LocksReleased {
+      std::vector<std::unique_lock<std::mutex>>& list;
+      ~LocksReleased() { list.clear(); }
+    } locks_released{locks};
+    locks.clear();
+    locks.reserve(count);
+
+    // Fast path: poll once before registering WakePoint on every handle (avoids multi_mutex_ + vector churn
+    // whenever a handle is already signaled or timeout == 0).
+    {
+      bool all_locked = true;
+      for (size_t i = 0; i < count; ++i) {
+        locks.emplace_back(handles[i]->mutex_, std::try_to_lock);
+        if (!locks.back().owns_lock()) {
+          all_locked = false;
+          break;
+        }
+      }
+      if (all_locked) {
+        size_t first_signaled = std::numeric_limits<size_t>::max();
+        bool condition_met = false;
+        if (wait_all) {
+          bool all_signaled = true;
+          for (size_t i = 0; i < count; ++i) {
+            if (!handles[i]->signaled()) {
+              all_signaled = false;
+              break;
+            }
+            if (first_signaled == std::numeric_limits<size_t>::max()) {
+              first_signaled = i;
+            }
+          }
+          condition_met = all_signaled;
+        } else {
+          for (size_t i = 0; i < count; ++i) {
+            if (handles[i]->signaled()) {
+              first_signaled = i;
+              condition_met = true;
+              break;
+            }
+          }
+        }
+        if (condition_met) {
+          if (wait_all) {
+            for (size_t i = 0; i < count; ++i) handles[i]->post_execution();
+          } else {
+            handles[first_signaled]->post_execution();
+          }
+          return std::make_pair(WaitResult::kSuccess, first_signaled);
+        }
+        locks.clear();
+        if (timeout.count() == 0) {
+          return std::make_pair<WaitResult, size_t>(WaitResult::kTimeout, 0);
+        }
+      } else {
+        locks.clear();
+      }
+    }
+
     // Registered for the whole call; the guard unregisters on every exit path.
     struct MultiRegistration {
       PosixConditionBase* const* handles;
@@ -647,21 +732,15 @@ class PosixConditionBase {
     } registration(handles, count, wake);
     const auto safety = std::chrono::milliseconds(std::max(1, REXCVAR_GET(thread_multiwait_safety_ms)));
 
-    // Reuse the allocation between polls; clear() releases the locks, not the memory.
-    // port 59 (2026-11-10): and between calls: the thread's own list (no heap allocation once it has grown), emptied
-    // (the locks released) on every way out, as the local list's destructor did. Nothing in here waits again.
-    thread_local std::vector<std::unique_lock<std::mutex>> thread_locks;
-    auto& locks = thread_locks;
-    struct LocksReleased {
-      std::vector<std::unique_lock<std::mutex>>& list;
-      ~LocksReleased() { list.clear(); }
-    } locks_released{locks};
-    locks.clear();
-    locks.reserve(count);
+    int32_t lock_spin = 0;
     while (true) {
       // Sampled BEFORE the poll: a handle signalled after this point bumps the sequence, so the park
       // below returns at once instead of missing it.
+#if defined(__SWITCH__)
+      const uint32_t seen = wake ? wake->seq.load(std::memory_order_acquire) : 0;
+#else
       const uint64_t seen = wake ? wake->seq.load(std::memory_order_acquire) : 0;
+#endif
       size_t first_signaled = std::numeric_limits<size_t>::max();
       bool condition_met = false;
       bool all_locked = true;
@@ -690,6 +769,12 @@ class PosixConditionBase {
 
       if (!all_locked) {
         locks.clear();
+        if (++lock_spin <= 32) {
+#if defined(__aarch64__)
+          asm volatile("yield" ::: "memory");
+#endif
+          continue;
+        }
         // The timeout also expires when an object cannot be inspected.
         // The earlier continue skipped the only timeout check.
         const auto now = std::chrono::steady_clock::now();
@@ -711,6 +796,7 @@ class PosixConditionBase {
 #endif
         continue;
       }
+      lock_spin = 0;
 
       if (wait_all) {
         bool all_signaled = true;
@@ -762,12 +848,31 @@ class PosixConditionBase {
           wake_deadline = end_time;
         }
         REX_SYS_COUNT(rex::syscount::kMultiBlock, 1);
+#if defined(__SWITCH__)
+        bool woke = false;
+        if (wake->seq.load(std::memory_order_acquire) != seen ||
+            (interrupt && interrupt->load(std::memory_order_acquire))) {
+          woke = true;
+        } else {
+          wake->waiters.fetch_add(1, std::memory_order_seq_cst);
+          if (wake->seq.load(std::memory_order_seq_cst) == seen &&
+              !(interrupt && interrupt->load(std::memory_order_acquire))) {
+            const int64_t wait_ns = std::max<int64_t>(
+                1, std::chrono::duration_cast<std::chrono::nanoseconds>(wake_deadline - now).count());
+            RexSwitchWaitIfEqual(reinterpret_cast<volatile uint32_t*>(&wake->seq), seen, wait_ns);
+          }
+          wake->waiters.fetch_sub(1, std::memory_order_seq_cst);
+          woke = (wake->seq.load(std::memory_order_acquire) != seen) ||
+                 (interrupt && interrupt->load(std::memory_order_acquire));
+        }
+#else
         std::unique_lock<std::mutex> park(wake->m);
         const bool woke = wake->cv.wait_until(park, wake_deadline, [&] {
           return wake->seq.load(std::memory_order_relaxed) != seen ||
                  (interrupt && interrupt->load(std::memory_order_acquire));
         });
         park.unlock();
+#endif
         if (woke) {
           if (interrupt && interrupt->load(std::memory_order_acquire)) {
             return std::make_pair<WaitResult, size_t>(WaitResult::kTimeout, 0);
@@ -897,7 +1002,14 @@ class PosixCondition<Event> : public PosixConditionBase {
     if (infinite) {
       lock.lock();
     } else {
+      int32_t try_spin = 0;
       while (!lock.try_lock()) {
+        if (++try_spin <= 32) {
+#if defined(__aarch64__)
+          asm volatile("yield" ::: "memory");
+#endif
+          continue;
+        }
         const auto now = std::chrono::steady_clock::now();
         if (now >= deadline) {
           return WaitResult::kTimeout;
@@ -1050,7 +1162,14 @@ class PosixCondition<Semaphore> : public PosixConditionBase {
     if (infinite) {
       lock.lock();
     } else {
+      int32_t try_spin = 0;
       while (!lock.try_lock()) {
+        if (++try_spin <= 32) {
+#if defined(__aarch64__)
+          asm volatile("yield" ::: "memory");
+#endif
+          continue;
+        }
         const auto now = std::chrono::steady_clock::now();
         if (now >= deadline) {
           return WaitResult::kTimeout;
@@ -2454,6 +2573,9 @@ SleepResult AlertableSleep(std::chrono::microseconds duration) {
   const std::atomic<bool>* interrupt = alert_wake.flag();
   const auto slice = std::chrono::duration_cast<std::chrono::microseconds>(AlertablePollSlice());
   while (true) {
+#if defined(__SWITCH__)
+    const uint32_t seen = blocking ? wake_point.seq.load(std::memory_order_acquire) : 0;
+#endif
     if (DispatchCurrentThreadUserCallback()) {
       alertable_state_ = false;
       return SleepResult::kAlerted;
@@ -2466,10 +2588,24 @@ SleepResult AlertableSleep(std::chrono::microseconds duration) {
     auto remaining = std::chrono::duration_cast<std::chrono::microseconds>(deadline - now);
     const auto nap = std::min(remaining, slice);
     if (blocking && interrupt) {
+#if defined(__SWITCH__)
+      if (!interrupt->load(std::memory_order_acquire) &&
+          wake_point.seq.load(std::memory_order_acquire) == seen) {
+        wake_point.waiters.fetch_add(1, std::memory_order_seq_cst);
+        if (!interrupt->load(std::memory_order_acquire) &&
+            wake_point.seq.load(std::memory_order_seq_cst) == seen) {
+          const int64_t wait_ns = std::max<int64_t>(
+              1, std::chrono::duration_cast<std::chrono::nanoseconds>(nap).count());
+          RexSwitchWaitIfEqual(reinterpret_cast<volatile uint32_t*>(&wake_point.seq), seen, wait_ns);
+        }
+        wake_point.waiters.fetch_sub(1, std::memory_order_seq_cst);
+      }
+#else
       std::unique_lock<std::mutex> park(wake_point.m);
       wake_point.cv.wait_until(park, now + nap, [&] {
         return interrupt->load(std::memory_order_acquire);
       });
+#endif
     } else {
       Sleep(nap);
     }
