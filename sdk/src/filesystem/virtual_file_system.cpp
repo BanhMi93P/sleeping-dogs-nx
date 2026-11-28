@@ -9,6 +9,9 @@
  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
  */
 
+#include <algorithm>
+#include <utility>
+
 #include <rex/filesystem/vfs.h>
 #include <rex/logging.h>
 #include <rex/string.h>
@@ -52,7 +55,11 @@ bool VirtualFileSystem::UnregisterDevice(const std::string_view path) {
 bool VirtualFileSystem::RegisterSymbolicLink(const std::string_view path,
                                              const std::string_view target) {
   auto global_lock = global_critical_region_.Acquire();
-  symlinks_.insert({std::string(path), std::string(target)});
+  std::erase_if(symlinks_, [&](const auto& s) {
+    return rex::string::utf8_equal_case(s.first, path) &&
+           rex::string::utf8_equal_case(s.second, target);
+  });
+  symlinks_.emplace_back(std::string(path), std::string(target));
   REXFS_DEBUG("Registered symbolic link: {} => {}", path, target);
 
   return true;
@@ -60,44 +67,58 @@ bool VirtualFileSystem::RegisterSymbolicLink(const std::string_view path,
 
 bool VirtualFileSystem::UnregisterSymbolicLink(const std::string_view path) {
   auto global_lock = global_critical_region_.Acquire();
-  auto it = std::find_if(symlinks_.cbegin(), symlinks_.cend(), [&](const auto& s) {
-    return rex::string::utf8_equal_case(path, s.first);
-  });
-  if (it == symlinks_.end()) {
-    return false;
+  for (auto it = symlinks_.rbegin(); it != symlinks_.rend(); ++it) {
+    if (rex::string::utf8_equal_case(path, it->first)) {
+      REXFS_DEBUG("Unregistered symbolic link: {} => {}", it->first, it->second);
+      symlinks_.erase(std::next(it).base());
+      return true;
+    }
   }
-  REXFS_DEBUG("Unregistered symbolic link: {} => {}", it->first, it->second);
+  return false;
+}
 
-  symlinks_.erase(it);
-  return true;
+bool VirtualFileSystem::UnregisterSymbolicLink(const std::string_view path,
+                                               const std::string_view target) {
+  auto global_lock = global_critical_region_.Acquire();
+  for (auto it = symlinks_.rbegin(); it != symlinks_.rend(); ++it) {
+    if (rex::string::utf8_equal_case(path, it->first) &&
+        rex::string::utf8_equal_case(target, it->second)) {
+      REXFS_DEBUG("Unregistered symbolic link: {} => {}", it->first, it->second);
+      symlinks_.erase(std::next(it).base());
+      return true;
+    }
+  }
+  return false;
 }
 
 bool VirtualFileSystem::FindSymbolicLink(const std::string_view path, std::string& target) {
-  auto it = std::find_if(symlinks_.cbegin(), symlinks_.cend(), [&](const auto& s) {
-    return rex::string::utf8_starts_with_case(path, s.first);
-  });
-  if (it == symlinks_.cend()) {
-    return false;
+  auto global_lock = global_critical_region_.Acquire();
+  for (auto it = symlinks_.rbegin(); it != symlinks_.rend(); ++it) {
+    if (rex::string::utf8_starts_with_case(path, it->first)) {
+      target = it->second;
+      return true;
+    }
   }
-  target = (*it).second;
-  return true;
+  return false;
 }
 
 bool VirtualFileSystem::ResolveSymbolicLink(const std::string_view path, std::string& result) {
   result = path;
   bool was_resolved = false;
-  while (true) {
-    auto it = std::find_if(symlinks_.cbegin(), symlinks_.cend(), [&](const auto& s) {
-      return rex::string::utf8_starts_with_case(result, s.first);
-    });
-    if (it == symlinks_.cend()) {
+  for (int depth = 0; depth < 16; ++depth) {
+    bool matched = false;
+    for (auto it = symlinks_.rbegin(); it != symlinks_.rend(); ++it) {
+      if (rex::string::utf8_starts_with_case(result, it->first)) {
+        auto relative_path = result.substr(it->first.size());
+        result = it->second + relative_path;
+        was_resolved = true;
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) {
       break;
     }
-    // Found symlink!
-    auto target_path = (*it).second;
-    auto relative_path = result.substr((*it).first.size());
-    result = target_path + relative_path;
-    was_resolved = true;
   }
   return was_resolved;
 }
@@ -106,51 +127,71 @@ Entry* VirtualFileSystem::ResolvePath(const std::string_view path) {
   auto global_lock = global_critical_region_.Acquire();
 
   // Resolve relative paths
-  auto normalized_path(rex::string::utf8_canonicalize_guest_path(path));
+  auto canonical_path(rex::string::utf8_canonicalize_guest_path(path));
 
-  // Resolve symlinks.
-  std::string resolved_path;
-  bool had_symlink = ResolveSymbolicLink(normalized_path, resolved_path);
-  if (had_symlink) {
-    normalized_path = resolved_path;
+  bool matched_any_device = false;
+  auto resolve_on_device = [&](const std::string& candidate_path, bool via_symlink) -> Entry* {
+    auto it = std::find_if(devices_.cbegin(), devices_.cend(), [&](const auto& d) {
+      return rex::string::utf8_starts_with_case(candidate_path, d->mount_path());
+    });
+    if (it == devices_.cend()) {
+      return nullptr;
+    }
+    matched_any_device = true;
+    const auto& device = *it;
+    auto relative_path = candidate_path.substr(device->mount_path().size());
+    auto* entry = device->ResolvePath(relative_path);
+    if (entry) {
+      if (via_symlink) {
+        REXFS_TRACE("VFS resolved '{}' via symlink '{}' on device '{}' -> '{}'", path,
+                    candidate_path, device->mount_path(), entry->absolute_path());
+      } else {
+        REXFS_TRACE("VFS resolved '{}' on device '{}' -> '{}'", path, device->mount_path(),
+                    entry->absolute_path());
+      }
+    } else {
+      if (via_symlink) {
+        REXFS_DEBUG("VFS: entry not found for '{}' (via symlink '{}') on device '{}'", path,
+                    candidate_path, device->mount_path());
+      } else {
+        REXFS_DEBUG("VFS: entry not found for '{}' on device '{}'", path, device->mount_path());
+      }
+    }
+    return entry;
+  };
+
+  bool matched_any_symlink = false;
+  for (auto it = symlinks_.rbegin(); it != symlinks_.rend(); ++it) {
+    if (!rex::string::utf8_starts_with_case(canonical_path, it->first)) {
+      continue;
+    }
+    matched_any_symlink = true;
+    std::string candidate = it->second + canonical_path.substr(it->first.size());
+    std::string chained;
+    if (ResolveSymbolicLink(candidate, chained)) {
+      candidate = std::move(chained);
+    }
+    if (Entry* entry = resolve_on_device(candidate, true)) {
+      return entry;
+    }
   }
 
-  // Find the device.
-  auto it = std::find_if(devices_.cbegin(), devices_.cend(), [&](const auto& d) {
-    return rex::string::utf8_starts_with_case(normalized_path, d->mount_path());
-  });
-  if (it == devices_.cend()) {
+  if (!matched_any_symlink) {
+    if (Entry* entry = resolve_on_device(canonical_path, false)) {
+      return entry;
+    }
+  }
+
+  if (!matched_any_device) {
     REXFS_WARN("VFS: '{}' -> [no device]", path);
     // Supress logging the error for ShaderDumpxe:\CompareBackEnds as this is
     // not an actual problem nor something we care about.
     if (path != "ShaderDumpxe:\\CompareBackEnds") {
       REXFS_ERROR("ResolvePath({}) failed - device not found", path);
     }
-    return nullptr;
   }
 
-  const auto& device = *it;
-  auto relative_path = normalized_path.substr(device->mount_path().size());
-  auto* entry = device->ResolvePath(relative_path);
-
-  if (entry) {
-    if (had_symlink) {
-      REXFS_TRACE("VFS resolved '{}' via symlink '{}' on device '{}' -> '{}'", path,
-                  normalized_path, device->mount_path(), entry->absolute_path());
-    } else {
-      REXFS_TRACE("VFS resolved '{}' on device '{}' -> '{}'", path, device->mount_path(),
-                  entry->absolute_path());
-    }
-  } else {
-    if (had_symlink) {
-      REXFS_DEBUG("VFS: entry not found for '{}' (via symlink '{}') on device '{}'", path,
-                  normalized_path, device->mount_path());
-    } else {
-      REXFS_DEBUG("VFS: entry not found for '{}' on device '{}'", path, device->mount_path());
-    }
-  }
-
-  return entry;
+  return nullptr;
 }
 
 Entry* VirtualFileSystem::CreatePath(const std::string_view path, uint32_t attributes) {

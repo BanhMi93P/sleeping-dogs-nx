@@ -13,7 +13,7 @@
 
 #include <memory>
 #include <string>
-#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <rex/filesystem/device.h>
@@ -36,6 +36,7 @@ class VirtualFileSystem {
 
   bool RegisterSymbolicLink(const std::string_view path, const std::string_view target);
   bool UnregisterSymbolicLink(const std::string_view path);
+  bool UnregisterSymbolicLink(const std::string_view path, const std::string_view target);
   bool FindSymbolicLink(const std::string_view path, std::string& target);
 
   Entry* ResolvePath(const std::string_view path);
@@ -51,7 +52,7 @@ class VirtualFileSystem {
  private:
   rex::thread::global_critical_region global_critical_region_;
   std::vector<std::unique_ptr<Device>> devices_;
-  std::unordered_map<std::string, std::string> symlinks_;
+  std::vector<std::pair<std::string, std::string>> symlinks_;
 
   bool ResolveSymbolicLink(const std::string_view path, std::string& result);
 };

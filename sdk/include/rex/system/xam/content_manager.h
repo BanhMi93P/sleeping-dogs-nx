@@ -131,6 +131,8 @@ class ContentPackage {
 
   const std::filesystem::path& package_path() const { return package_path_; }
 
+  const std::string& device_path() const { return device_path_; }
+
   uint32_t GetPackageLicense() const { return license_; }
 
   // rr6-nx (2026-11-18): mounted from its package file, not from a folder.
@@ -210,6 +212,7 @@ class ContentManager {
   FindOpenPackageByData(const XCONTENT_AGGREGATE_DATA& data);
   ContentPackage* DetachPackage(std::unordered_map<string::string_key_case, ContentPackage*,
                                                    string::string_key_case::Hash>::iterator it);
+  void CloseOpenedFilesOnDevice(const std::string_view device_path);
 
   KernelState* kernel_state_;
   std::filesystem::path root_path_;

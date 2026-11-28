@@ -24,7 +24,7 @@ API, **deko3d**, via Renut's renderer (from [reNut](https://github.com/masterspi
 
 ## How to install
 
-1. Download **`sleeping-dogs-nx-v1.0.0.zip`** from
+1. Download **`sleeping-dogs-nx-v1.0.1.zip`** from
    [Releases](https://github.com/BanhMi93P/sleeping-dogs-nx/releases) and extract it to the root of your Switch SD card
    (`sdmc:/`), creating `sdmc:/switch/Sleeping_Dogs-nx/`.
 2. Copy your unpacked Xbox 360 base game files (`default.xex`, `Data/`, `.big`/`.bix`/`.bik`/`.pck`, etc.) into
@@ -93,8 +93,8 @@ Use the tables below to verify that your release files and Xbox 360 inputs match
 
 | File | Size | SHA-256 | MD5 |
 | --- | --- | --- | --- |
-| `sleeping-dogs-nx-v1.0.0.zip` | `90,290,170 B` (`86.11 MiB`) | `6598ed4845ad2aed965a3b45dad6c109cc245549a18dd8b346552b1642edda18` | `8ec4ce10a55827efcd2cc058ba458596` |
-| `Sleeping_Dogs-nx.nro` | `99,356,800 B` (`94.75 MiB`) | `c5b81ce27112cdef1f82bf05fb21260c9f87b9084c8fa0bf036407054426592c` | `09f0fb3031c1d5b89346e2a1d5484866` |
+| `sleeping-dogs-nx-v1.0.1.zip` | `90,289,455 B` (`86.11 MiB`) | `3a07a3a9fde45ec31eb27d46c94350cca5f8861e5c64804cc51ac53acf7125ae` | `92c45f2a39dd8a5c1582ab4838a35145` |
+| `Sleeping_Dogs-nx.nro` | `99,356,800 B` (`94.75 MiB`) | `749ea90b4b6bd79896bc5ff28b3cca23c92b4050a0b0546e1bf53c30960a5845` | `4be5634603fe4087522b7999363d75af` |
 | `Sleeping_Dogs-nx.toml` | `2,774 B` | `a6a86f514ad4d26043e03b17cbce0729474cfde727561a9d1ba3abb3e2456887` | `3be8222681970f9efd0bf48843c30220` |
 | `deko3d_glsl.bin` | `35,399,912 B` (`33.76 MiB`) | `6984a341c93ecab1f4568569a93b945368e00c398e663007a0c70df1efbc7b25` | `ef16e7d1a849759f98f231a46219a554` |
 | `deko3d_shaders.bin` | `38,737,540 B` (`36.94 MiB`) | `8d7a988f4e7b4cc0fe722d8d6469c1cb2c6367ef96ac26692bbf461bce7642c9` | `243ee826bf58acfce77eba2a8c9ad2a3` |
@@ -225,7 +225,7 @@ Measured directly on Nintendo Switch hardware (`Wave 5D`, open-world Hong Kong g
 - You can also tune `Draw Distance`, `Pedestrian Density`, `Traffic Density`, `Shadow Cascades`, and post-FX toggles live via the **`+` + `−`** menu.
 
 > [!NOTE]
-> **Known Issues & Notes (`v1.0.0`):**
+> **Known Issues & Notes (`v1.0.1`):**
 > - **Dynamic Resolution:** Enabling Dynamic Resolution (`banjo_renut_dynamic_resolution`) can currently cause graphical glitches/artifacts — leave it **Off** (default); this will be fixed in a future update.
 > - **Opening Chase Scene:** The opening chase sequence at the start of the game is very heavy and FPS will temporarily drop into the **20s (`2x FPS`)** before recovering during regular gameplay. Overclocking **CPU to `1428 MHz`** is recommended for smoother play.
 > - **Environment Shadows:** Environment shadows are currently missing/incomplete and will also be fixed in a future update.

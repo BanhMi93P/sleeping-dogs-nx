@@ -796,6 +796,25 @@ void SdStartupDialog::OnDraw(ImGuiIO &io) {
 }
 
 void SdStartupDialog::DrawStartup(ImGuiIO &io) {
+  const auto now = std::chrono::steady_clock::now();
+  if (!startup_timer_started_) {
+    startup_start_time_ = now;
+    startup_timer_started_ = true;
+  }
+  const uint64_t elapsed_ms =
+      uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(
+                   now - startup_start_time_)
+                   .count());
+  if (elapsed_ms >= kStartupDurationMs) {
+    if (!queue_.empty()) {
+      EnterInstallingStage();
+      DrawInstalling(io);
+      return;
+    }
+    FinishAndResume();
+    return;
+  }
+
   rex::ui::ImmediateDrawer *immediate =
       immediate_drawer_ ? immediate_drawer_() : nullptr;
   if (!startup_tex_ && !startup_tex_tried_ && immediate) {
@@ -818,16 +837,6 @@ void SdStartupDialog::DrawStartup(ImGuiIO &io) {
     }
   }
 
-  const auto now = std::chrono::steady_clock::now();
-  if (!startup_timer_started_) {
-    startup_start_time_ = now;
-    startup_timer_started_ = true;
-  }
-  const uint64_t elapsed_ms =
-      uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(
-                   now - startup_start_time_)
-                   .count());
-
   const float W = io.DisplaySize.x > 0.0f ? io.DisplaySize.x : 1280.0f;
   const float H = io.DisplaySize.y > 0.0f ? io.DisplaySize.y : 720.0f;
 
@@ -846,14 +855,6 @@ void SdStartupDialog::DrawStartup(ImGuiIO &io) {
   }
   ImGui::End();
   ImGui::PopStyleVar(2);
-
-  if (elapsed_ms >= kStartupDurationMs) {
-    if (!queue_.empty()) {
-      EnterInstallingStage();
-    } else {
-      FinishAndResume();
-    }
-  }
 }
 
 void SdStartupDialog::DrawInstalling(ImGuiIO &io) {

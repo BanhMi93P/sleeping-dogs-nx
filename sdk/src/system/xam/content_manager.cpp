@@ -251,7 +251,7 @@ ContentPackage::ContentPackage(KernelState* kernel_state, const std::string_view
 
 ContentPackage::~ContentPackage() {
   auto fs = kernel_state_->file_system();
-  fs->UnregisterSymbolicLink(root_name_ + ":");
+  fs->UnregisterSymbolicLink(root_name_ + ":", device_path_);
   fs->UnregisterDevice(device_path_);
 }
 
@@ -785,8 +785,8 @@ ContentManager::FindOpenPackageByData(const XCONTENT_AGGREGATE_DATA& data) {
 ContentPackage* ContentManager::DetachPackage(
     std::unordered_map<string::string_key_case, ContentPackage*,
                        string::string_key_case::Hash>::iterator it) {
-  CloseOpenedFilesFromContent(it->first.view());
   ContentPackage* package = it->second;
+  CloseOpenedFilesOnDevice(package->device_path());
   open_packages_.erase(it);
   return package;
 }
@@ -805,23 +805,37 @@ std::filesystem::path ContentManager::GetOpenPackagePath(const std::string_view 
   return it->second->package_path();
 }
 
-void ContentManager::CloseOpenedFilesFromContent(const std::string_view root_name) {
-  // TODO(Gliniak): Cleanup this code to care only about handles
-  // related to provided content
+void ContentManager::CloseOpenedFilesOnDevice(const std::string_view device_path) {
+  if (device_path.empty()) {
+    return;
+  }
   const std::vector<object_ref<XFile>> all_files_handles =
       kernel_state_->object_table()->GetObjectsByType<XFile>(XObject::Type::File);
 
-  std::string resolved_path = "";
-  kernel_state_->file_system()->FindSymbolicLink(std::string(root_name) + ':', resolved_path);
-
   for (const object_ref<XFile>& file : all_files_handles) {
-    std::string file_path = file->entry()->absolute_path();
-    bool is_file_inside_content = rex::string::utf8_starts_with(file_path, resolved_path);
-
-    if (is_file_inside_content) {
+    if (!file || !file->entry()) {
+      continue;
+    }
+    const std::string& file_path = file->entry()->absolute_path();
+    if (rex::string::utf8_starts_with_case(file_path, device_path)) {
       file->ReleaseHandle();
     }
   }
+}
+
+void ContentManager::CloseOpenedFilesFromContent(const std::string_view root_name) {
+  std::string resolved_path;
+  {
+    auto global_lock = global_critical_region_.Acquire();
+    auto it = open_packages_.find(string::string_key_case(root_name));
+    if (it != open_packages_.end()) {
+      resolved_path = it->second->device_path();
+    }
+  }
+  if (resolved_path.empty()) {
+    kernel_state_->file_system()->FindSymbolicLink(std::string(root_name) + ':', resolved_path);
+  }
+  CloseOpenedFilesOnDevice(resolved_path);
 }
 
 static X_RESULT ExtractEntry(rex::filesystem::Entry* entry,
