@@ -272,7 +272,7 @@ Requires Windows, LLVM/Clang and Visual Studio Build Tools for host tooling (`re
 - **[BanhMi93P](https://github.com/BanhMi93P)**
 - **[ChanseyIsTheBest](https://github.com/ChanseyIsTheBest)**
 
-*(Original game by United Front Games / Square Enix. Upstream open-source libraries & notices are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).)*
+*(Full commit breakdown: [Contributors Graph](https://github.com/BanhMi93P/sleeping-dogs-nx/graphs/contributors). Original game by United Front Games / Square Enix. Upstream open-source libraries & notices are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).)*
 
 ---
 
