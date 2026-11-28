@@ -1,5 +1,5 @@
 # Sleeping Dogs for Nintendo Switch: player configuration (Sleeping_Dogs-nx.toml).
-# Optimized Wave 5D manual-play configuration (native 720p, pooled render targets, Hi-Z native).
+# Optimized v1.0.2 (Wave 6C) manual-play configuration (native 720p, pooled render targets, core isolation, lock-free sync).
 
 # Fault-isolation profile: "default" (normal optimised run) or "safe" (disables aggressive CPU/GPU optimisations).
 profile = "default"
@@ -14,13 +14,17 @@ frame_cap = "Off"
 # Vertical sync: false avoids 60 Hz 2-vblank (33.3 ms) quantization on Switch triple-buffered nvflinger.
 renut_vsync = false
 
-# Thread scheduling & synchronization tuning (Wave 5C/5D).
-switch_thread_priorities = "AK::EventManage=0x2F,Main XThread=0x39,main=0x39,XThread=0x39,HavokWorker=0x39"
-switch_thread_cores = "AK::EventManage=0x8,AK::BankManager=0x8,Main XThread=0x5,main=0x5,XThread=0x7,HavokWorker=0x7"
+# Thread scheduling & synchronization tuning (Wave 6C / v1.0.2).
+switch_thread_priorities = "AK::EventManage=0x2F,Main XThread=0x38,main=0x38,XThread=0x39,HavokWorker=0x39"
+switch_thread_cores = "AK::EventManage=0x8,AK::BankManager=0x8,Main XThread=0x1,main=0x5@2,XThread=0x7@2,HavokWorker=0x7@1"
 switch_yield_backoff_exempt = "Main XThread,main,XThread,HavokWorker"
-kernel_critsec_spin = 2048
+kernel_critsec_spin = 128
 global_lock_spin = 96
-thread_event_spin = 128
+thread_event_spin = 16
+thread_semaphore_address_wait = true
+banjo_renut_whole_buffers = false
+sasrt_compile_threads_core = 3
+audio_stereo_frame_gain = 1.65
 banjo_late_input = false
 
 # Native 720p GPU reduction + pooled render targets (eliminates world-entry dkMemBlockCreate stutters).

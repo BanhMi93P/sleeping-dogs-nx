@@ -10,3 +10,9 @@
 8233EB80 id=sd_cull_8233EB80 calls=8286E770,82268730
 82335880 id=sd_skin_82335880
 82870D58 id=sd_hiz_rast_82870D58
+82B40278 id=sd_audio_lap_82B40278
+82B0F300 id=sd_audio_pitch_82B0F300 exact=r3
+82B43B40 id=sd_audio_huff_82B43B40 exact=r3
+8226D480 id=sd_xform_8226D480
+828AD3A0 id=sd_quat40_828AD3A0
+822730E8 id=sd_frustum_lod_822730E8 exact=r3

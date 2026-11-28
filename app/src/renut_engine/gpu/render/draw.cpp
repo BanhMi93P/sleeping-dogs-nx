@@ -259,6 +259,11 @@ REXCVAR_DEFINE_BOOL(banjo_renut_whole_buffers, true, "Banjo/Enhancements",
                     "tessellated, fur skin-once and memexport draws "
                     "keep the ranges. Off: ranges for every draw")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(
+    sd_gpu_depth_restore_direct, true, "Renut",
+    "Intercept Sleeping Dogs EDRAM depth-restore copy (PS 9896291C997D3D94) to "
+    "copy D24S8 directly and keep depth hand-over active.");
+constexpr uint64_t kSdDepthRestorePsHash = 0x9896291C997D3D94ull;
 // banjo-nx (2026-10-27, the user's request: #8, render resource objects).
 // MeshObject, below. banjo-nx (2026-10-27, the user's Phase A): render/draw.h
 // DrawResources.
@@ -814,6 +819,10 @@ REXCVAR_DECLARE(bool, banjo_renut_neon_compare); // banjo-nx (2026-10-20, from
                                                  // sa2-nx): backend/queued.cpp
 
 namespace renut::gpu {
+
+// banjo-nx (2026-10-19, banjo_renut_depth_words_lazy): a destination's first
+// resolves write the words either way.
+constexpr uint32_t kDepthWordsProbe = 300;
 
 // vivapinata-nx (2026-11-11, vivapinata_resolve_from_sibling / A/B 87): a
 // colour clear of 's' (its writes counted already): its rect goes with the
@@ -2046,10 +2055,10 @@ private:
 
 struct CachedStream {
   uint64_t whole_seen =
-      UINT64_MAX;    // banjo-nx (2026-10-26, stage 2): g_flush_serial its whole
-                     // range was clean from
-  uint64_t whole_looked =
-      UINT64_MAX;    // Sleeping_Dogs-nx: g_flush_serial last found not ready (once per interval)
+      UINT64_MAX; // banjo-nx (2026-10-26, stage 2): g_flush_serial its whole
+                  // range was clean from
+  uint64_t whole_looked = UINT64_MAX; // Sleeping_Dogs-nx: g_flush_serial last
+                                      // found not ready (once per interval)
   uint64_t hash = 0; // guest bytes at the last conversion, or of the copy
   u32 stable = 0;    // flushes in a row that converted the same bytes
   u32 drops = 0;     // copies dropped because the guest bytes changed
@@ -2180,7 +2189,7 @@ CachedStream *RangeEntry(const StreamKey &key) {
 // Whether a cached copy last checked in 'checked_frame' is due a check now.
 bool CacheCheckDue(uint64_t checked_frame) {
   const uint64_t period =
-      banjo::renut_gpu::ExactStreamsOn() ? kCacheVerifyFrames : 2u;
+      banjo::renut_gpu::ExactStreamsOn() ? kCacheVerifyFrames : 32u;
   return checked_frame == UINT64_MAX ||
          g_stream_cache_frame - checked_frame >= period;
 }
@@ -2902,9 +2911,8 @@ void DepthHandOverBeforeBindLocked(HostSurface *surface,
                                    const plume::RenderRect *clear_rect,
                                    u32 clear_flags);
 inline void FlushStripIfNeededLocked(HostSurface *surface) {
-  if (surface &&
-      (surface->pending_strip.dest || surface->deferred_strip_clear.active))
-      [[unlikely]]
+  if (surface && (surface->pending_strip.dest ||
+                  surface->deferred_strip_clear.active)) [[unlikely]]
     FlushStripPendingLocked(surface);
 }
 // banjo-nx (2026-10-28, GPU block, diagnostic): why the next MaterialiseLocked
@@ -6849,8 +6857,8 @@ struct IndexKeyHash {
 struct CachedIndices {
   uint64_t whole_seen =
       UINT64_MAX; // banjo-nx (2026-10-26, stage 2): as CachedStream's
-  uint64_t whole_looked =
-      UINT64_MAX; // Sleeping_Dogs-nx: g_flush_serial last found not ready (once per interval)
+  uint64_t whole_looked = UINT64_MAX; // Sleeping_Dogs-nx: g_flush_serial last
+                                      // found not ready (once per interval)
   uint64_t hash = 0;
   u32 stable = 0; // frames in a row the range hashed the same
   u32 drops = 0;  // copies dropped because the guest range changed
@@ -6928,8 +6936,16 @@ bool CachedIndexDraw(const IndexKey &key, const DrawCall &call, Geometry &g) {
       c.proven_flush = g_flush_serial;
     }
   } else if (CacheCheckDue(c.checked_frame)) {
-    c.checked_frame = g_stream_cache_frame;
-    g_index_verifier.Submit(key, c.hash);
+    const size_t bytes = size_t(key.count) * (key.is32 ? 4 : 2);
+    if (banjo::renut_gpu::StoreCardsOn() && c.proven_flush != UINT64_MAX &&
+        PagesClean(key.src, bytes, c.proven_flush)) {
+      c.proven_flush = g_flush_serial;
+      c.checked_frame = g_stream_cache_frame;
+    } else {
+      c.checked_frame = g_stream_cache_frame;
+      c.proven_flush = g_flush_serial;
+      g_index_verifier.Submit(key, c.hash);
+    }
   }
   g.first_vertex = u32(int64_t(call.base_vertex) + c.lo);
   g.vertex_range = c.max_index + 1;
@@ -7482,11 +7498,10 @@ StreamSource GetStreamSource(const GuestDevice &device, const DrawCall &call,
           gpu_address - gpu_base < (vb_words[1] & 0x3FFFFFCu)) {
         const u32 off = gpu_address - gpu_base;
         const u64 cpu_end = u64(cpu_base) + off;
-        const bool same_view =
-            cpu_base >= 0xA0000000u
-                ? (cpu_end <= 0xFFFFFFFFull &&
-                   (u32(cpu_end) >> 29) == (cpu_base >> 29))
-                : (cpu_end < 0x80000000ull);
+        const bool same_view = cpu_base >= 0xA0000000u
+                                   ? (cpu_end <= 0xFFFFFFFFull &&
+                                      (u32(cpu_end) >> 29) == (cpu_base >> 29))
+                                   : (cpu_end < 0x80000000ull);
         if (same_view) {
           src.cpu_address = u32(cpu_end);
           src.data = GuestPtr<const u8>(src.cpu_address);
@@ -7734,8 +7749,16 @@ bool ProveIndexCopy(const IndexKey &key, CachedIndices &c) {
       c.proven_flush = g_flush_serial;
     }
   } else if (CacheCheckDue(c.checked_frame)) {
-    c.checked_frame = g_stream_cache_frame;
-    g_index_verifier.Submit(key, c.hash);
+    const size_t bytes = size_t(key.count) * (key.is32 ? 4 : 2);
+    if (banjo::renut_gpu::StoreCardsOn() && c.proven_flush != UINT64_MAX &&
+        PagesClean(key.src, bytes, c.proven_flush)) {
+      c.proven_flush = g_flush_serial;
+      c.checked_frame = g_stream_cache_frame;
+    } else {
+      c.checked_frame = g_stream_cache_frame;
+      c.proven_flush = g_flush_serial;
+      g_index_verifier.Submit(key, c.hash);
+    }
   }
   return true;
 }
@@ -8004,7 +8027,8 @@ CachedStream *WholeStreamCopy(const StreamKey &key,
     return WholeMiss<CachedStream>(kWhyStreamDynamic);
   if (c.whole_looked == g_flush_serial)
     return WholeMiss<CachedStream>(kWhyStreamWritten);
-  if (!WholeRangeHeld(key.guest, size_t(key.count) * key.stride, c.whole_seen)) {
+  if (!WholeRangeHeld(key.guest, size_t(key.count) * key.stride,
+                      c.whole_seen)) {
     c.whole_looked = g_flush_serial;
     return WholeMiss<CachedStream>(kWhyStreamWritten);
   }
@@ -8654,7 +8678,8 @@ bool WholeGeometryTry(const GuestDevice &device, const DrawCall &call,
   g_whole_why_last = kWhyKind;
   static const bool on = REXCVAR_GET(banjo_renut_whole_buffers);
   // A/B target 22 (banjo_renut_ab_targets) turns it off for a half.
-  if (!on || banjo::renut_gpu::g_ab_off_plain == 22 || !IsDeko3D() ||
+  if (!on || !banjo::renut_gpu::ExactStreamsOn() ||
+      banjo::renut_gpu::g_ab_off_plain == 22 || !IsDeko3D() ||
       call.tessellation || call.up_vertices || call.up_indices || !call.count ||
       call.primitive == kTriangleFan || call.primitive == kQuadList ||
       DrawSummaryOf(vs).skin_once) {
@@ -9153,12 +9178,13 @@ bool BindStreams(const GuestDevice &device, const DrawCall &call,
     // bangaio-nx (2026-10-29, banjo_renut_stream_second_sighting): none on a
     // range's first sighting; it converts below as a fresh entry's draw does,
     // uncached.
-    const bool sd_skinned =
-        queued && src.stride && IsSdSkinRange(guest, size_t(count) * src.stride);
+    const bool sd_skinned = queued && src.stride &&
+                            IsSdSkinRange(guest, size_t(count) * src.stride);
     CachedStream *const cached =
         queued && src.stride && !src.held && !sd_skinned
             ? RangeEntry(key)
-            : nullptr; // sasrt-nx: a kept export's is not cached; sd-nx: CPU-skinned VBs never cached
+            : nullptr; // sasrt-nx: a kept export's is not cached; sd-nx:
+                       // CPU-skinned VBs never cached
     if (cached) {
       cached->last_used = g_stream_cache_frame;
       if (cached->copy && banjo::renut_gpu::ExactStreamsOn()) {
@@ -9190,8 +9216,17 @@ bool BindStreams(const GuestDevice &device, const DrawCall &call,
           }
         }
       } else if (cached->copy && CacheCheckDue(cached->checked_frame)) {
-        cached->checked_frame = g_stream_cache_frame;
-        g_stream_verifier.Submit(key, cached->hash);
+        const size_t bytes = size_t(key.count) * key.stride;
+        if (banjo::renut_gpu::StoreCardsOn() &&
+            cached->proven_flush != UINT64_MAX &&
+            PagesClean(key.guest, bytes, cached->proven_flush)) {
+          cached->proven_flush = g_flush_serial;
+          cached->checked_frame = g_stream_cache_frame;
+        } else {
+          cached->checked_frame = g_stream_cache_frame;
+          cached->proven_flush = g_flush_serial;
+          g_stream_verifier.Submit(key, cached->hash);
+        }
       }
       if (cached->copy) {
         if (dumped)
@@ -9820,7 +9855,8 @@ FetchSpec FetchSpecWords(const SharedConstants &sc, const ShaderRecord &vs,
 bool FetchSpecDiffers(const PipelineKey &key, const FetchSpec &s) {
   // banjo-nx (2026-11-21): inline (a memcmp call at every fast draw before)
   return key.tess_kind != s.kind || !SameBytes<16>(key.fetch_types, s.types) ||
-         !SameBytes<16>(key.fetch_types_hi, s.types + 4) || key.fetch_types_hi[4] != s.types[8];
+         !SameBytes<16>(key.fetch_types_hi, s.types + 4) ||
+         key.fetch_types_hi[4] != s.types[8];
 }
 
 // sasrt-nx (2026-11-08, sasrt_gpu_clip_spec; the second GPU round):
@@ -14249,6 +14285,10 @@ int FastDrawLocked(const u8 *device_state, const DrawCall &call,
       }
     }
   }
+  if (device_ps && device_ps->hash == kSdDepthRestorePsHash &&
+      banjo::renut_gpu::DepthRestoreOn() &&
+      REXCVAR_GET(sd_gpu_depth_restore_direct)) [[unlikely]]
+    return 0;
   // The declaration as DrawStateLocked finds it: the device's, else the one
   // D3DVertexShader_Bind bound to the shader, else the shader's own fetches',
   // else none; again when the shaders or the device's word changed.
@@ -17030,6 +17070,57 @@ bool DrawStateLocked(const u8 *device_state, const DrawCall &call,
     targets.depth = nullptr;
     targets.depth_dropped = true;
   }
+  HostTexture *sd_probe_reset_tex = nullptr;
+  if (IsDeko3D() && ps && ps->hash == kSdDepthRestorePsHash &&
+      banjo::renut_gpu::DepthRestoreOn() &&
+      REXCVAR_GET(sd_gpu_depth_restore_direct) && targets.color_count == 1 &&
+      !targets.depth &&
+      targets.colors[0]->samples == plume::RenderSampleCount::COUNT_1)
+      [[unlikely]] {
+    const u32 tex0_va = SlotTextureVa(device, 0);
+    TextureFetch fetch0 = DeviceTextureFetch(device.dev(), 0);
+    if (tex0_va && !(tex0_va & 2u)) {
+      if (const auto *hdr0 = GuestPtr<const d3d::BaseTexture>(tex0_va)) {
+        const TextureFetch hf = TextureFetch::FromHeader(hdr0->Format);
+        if (hf.IsTexture() && hf.BasePage() == fetch0.BasePage())
+          fetch0 = hf;
+      }
+    }
+    if (HostTexture *src_tex = FindDepthWordsSourceLocked(fetch0)) {
+      if (src_tex->strip_pending_sources)
+        FlushStripPendingForDestLocked(src_tex);
+      HostSurface *c = targets.colors[0];
+      const bool size_ok = src_tex->width == c->width &&
+                           src_tex->height == c->height &&
+                           src_tex->scale == c->scale;
+      const bool has_live_handover =
+          (src_tex->handed_from && src_tex->handed_from->depth &&
+           src_tex->handed_from->texture &&
+           src_tex->handed_from->generation == src_tex->handed_generation &&
+           src_tex->handed_from->writes == src_tex->handed_writes) ||
+          (src_tex->held_current && src_tex->held && src_tex->held->texture &&
+           !src_tex->handed_color);
+      if (size_ok && has_live_handover) {
+        if (c->handed)
+          DepthHandOverBeforeBindLocked(c, nullptr, 0);
+        ++c->writes;
+        c->write_seq = ++g_surface_write_seq;
+        c->sd_direct_depth_va = src_tex->guest_va;
+        c->sd_direct_depth_resolves = src_tex->resolves;
+        c->sd_direct_depth_seq = c->write_seq;
+        g_targets_reuse.seq = 0;
+        static uint32_t logged = 0;
+        if (logged++ < 8)
+          RGPU_INFO("[renut] sd_gpu_depth_restore_direct: skipped PS 9896 into "
+                    "{:08X}, bound live depth {:08X} (handed={}, held={})",
+                    c->guest_va, src_tex->guest_va,
+                    src_tex->handed_from != nullptr, src_tex->held_current);
+        return true;
+      }
+      if (size_ok && !src_tex->words_wanted && src_tex->words_current)
+        sd_probe_reset_tex = src_tex;
+    }
+  }
   // banjo-nx (2026-10-20, NOT exact, banjo_renut_fur_shells = N > 1, the user's
   // call): the fur family's meshes are drawn once a shell, shell by shell (each
   // shell draws every part of the body: RenderDoc of Ryujinx shows the same
@@ -17329,6 +17420,10 @@ bool DrawStateLocked(const u8 *device_state, const DrawCall &call,
                  targets_reuse_on ? treuse.fx : nullptr,
                  targets_reuse_on ? &all_memo : nullptr, draw_fetches.f,
                  &texture_words_same, draw_filters);
+    if (sd_probe_reset_tex) [[unlikely]] {
+      sd_probe_reset_tex->words_wanted = false;
+      sd_probe_reset_tex->words_probe = kDepthWordsProbe;
+    }
     if (targets_reuse_on)
       treuse.seq = all_memo ? chain.seq : 0;
     treuse_filters_key = filters_key; // port 145
@@ -19500,7 +19595,8 @@ StreamCacheMemory StreamCacheMemoryLocked() {
 
 namespace {
 
-// Sleeping_Dogs-nx (Phase 3, sd_renut_strip_handover): targets holding a deferred Strip 0 resolve or clear.
+// Sleeping_Dogs-nx (Phase 3, sd_renut_strip_handover): targets holding a
+// deferred Strip 0 resolve or clear.
 std::vector<HostSurface *> g_strip_pending;
 
 inline void EraseStripPendingSurfaceLocked(HostSurface *s) {
@@ -19532,8 +19628,9 @@ inline bool ClearValuesMatch(const HostSurface::DeferredStripClear &dc,
   return true;
 }
 
-// Classifies a clear of one surface 's' (depth or color) when it has strip-handover state.
-// Returns: 0 = normal clear (flush s first if needed), 1 = deferred Strip 0, 2 = coalesced Strip 1 -> whole clear.
+// Classifies a clear of one surface 's' (depth or color) when it has
+// strip-handover state. Returns: 0 = normal clear (flush s first if needed), 1
+// = deferred Strip 0, 2 = coalesced Strip 1 -> whole clear.
 int ClassifyStripClearLocked(HostSurface *s, u32 s_flags,
                              const plume::RenderRect &rect,
                              const float color[4], float depth, u32 stencil) {
@@ -19560,7 +19657,8 @@ int ClassifyStripClearLocked(HostSurface *s, u32 s_flags,
           s->deferred_strip_clear.rect[1] == rect.top &&
           s->deferred_strip_clear.rect[2] == rect.right &&
           s->deferred_strip_clear.rect[3] == rect.bottom &&
-          ClearValuesMatch(s->deferred_strip_clear, s_flags, c, depth, stencil)) {
+          ClearValuesMatch(s->deferred_strip_clear, s_flags, c, depth,
+                           stencil)) {
         s->deferred_strip_clear.flags |= s_flags;
         return 1;
       }
@@ -19609,8 +19707,9 @@ void ClearTargets(const Targets &t, u32 flags, const plume::RenderRect &rect,
   }
   if (rect.right <= rect.left || rect.bottom <= rect.top)
     return;
-  // Sleeping_Dogs-nx (Phase 3, sd_renut_strip_handover): defer top-strip clears on surfaces holding a pending Strip 0
-  // resolve, and coalesce complementary bottom-strip clears into a whole-target clear.
+  // Sleeping_Dogs-nx (Phase 3, sd_renut_strip_handover): defer top-strip clears
+  // on surfaces holding a pending Strip 0 resolve, and coalesce complementary
+  // bottom-strip clears into a whole-target clear.
   plume::RenderRect eff_rect = rect;
   bool any_strip_state = false;
   for (uint32_t i = 0; i < t.color_count; ++i) {
@@ -19683,14 +19782,13 @@ void ClearTargets(const Targets &t, u32 flags, const plume::RenderRect &rect,
         single.height = t.depth->height;
         single.scale = t.depth->scale;
         const plume::RenderRect drect =
-            depth_cls == 2
-                ? plume::RenderRect(0, 0, int32_t(single.width),
-                                    int32_t(single.height))
-                : plume::RenderRect(
-                      std::min(rect.left, int32_t(single.width)),
-                      std::min(rect.top, int32_t(single.height)),
-                      std::min(rect.right, int32_t(single.width)),
-                      std::min(rect.bottom, int32_t(single.height)));
+            depth_cls == 2 ? plume::RenderRect(0, 0, int32_t(single.width),
+                                               int32_t(single.height))
+                           : plume::RenderRect(
+                                 std::min(rect.left, int32_t(single.width)),
+                                 std::min(rect.top, int32_t(single.height)),
+                                 std::min(rect.right, int32_t(single.width)),
+                                 std::min(rect.bottom, int32_t(single.height)));
         ClearTargets(single, flags & 0x30u, drect, color, depth, stencil);
       }
       return;
@@ -19788,8 +19886,8 @@ void ClearTargets(const Targets &t, u32 flags, const plume::RenderRect &rect,
     HostSurface *c = t.colors[i];
     const bool is_whole = whole(c);
     const bool repeat =
-        repeat_on && c->clear_known &&
-        c->clear_generation == c->generation && c->clear_writes == c->writes &&
+        repeat_on && c->clear_known && c->clear_generation == c->generation &&
+        c->clear_writes == c->writes &&
         std::memcmp(c->clear_color, color, sizeof(c->clear_color)) == 0;
     ++c->writes;                          // banjo-nx (banjo_renut_resolve_skip)
     NoteSiblingClear(*c, host_rect);      // vivapinata-nx (2026-11-11,
@@ -19835,8 +19933,8 @@ void ClearTargets(const Targets &t, u32 flags, const plume::RenderRect &rect,
     HostSurface *d = t.depth;
     const bool zc = (flags & 0x10) != 0, sc = (flags & 0x20) != 0;
     const bool is_whole = whole(d);
-    const bool same = d->clear_generation == d->generation &&
-                      d->clear_writes == d->writes;
+    const bool same =
+        d->clear_generation == d->generation && d->clear_writes == d->writes;
     // Only when every plane cleared (depth and/or stencil) is known to hold
     // that value.
     const bool repeat =
@@ -20441,6 +20539,78 @@ bool RestoreDepthFromColorLocked(HostSurface *depth, HostSurface *color) {
   // first; the restore writes the image.
   if (depth->handed)
     DepthHandOverBeforeBindLocked(depth, nullptr, 0);
+  if (IsDeko3D() && REXCVAR_GET(sd_gpu_depth_restore_direct) &&
+      color->sd_direct_depth_va != 0 &&
+      color->sd_direct_depth_seq == color->write_seq && depth->texture) {
+    if (HostTexture *src_tex = FindHostTextureLocked(color->sd_direct_depth_va);
+        src_tex && src_tex->resolves == color->sd_direct_depth_resolves) {
+      const uint32_t w =
+          depth->scale.Size(std::min(depth->width, color->width));
+      const uint32_t h =
+          depth->scale.Size(std::min(depth->height, color->height));
+      plume::RenderTexture *src_rt = nullptr;
+      HostSurface *src_surface = nullptr;
+      DepthImage *src_image = nullptr;
+      if (src_tex->handed_from && src_tex->handed_from != depth &&
+          src_tex->handed_from->depth && src_tex->handed_from->texture &&
+          src_tex->handed_from->generation == src_tex->handed_generation &&
+          src_tex->handed_from->writes == src_tex->handed_writes &&
+          src_tex->handed_from->format == depth->format &&
+          src_tex->handed_from->samples == depth->samples &&
+          src_tex->handed_from->scale.Size(src_tex->handed_from->width) >= w &&
+          src_tex->handed_from->scale.Size(src_tex->handed_from->height) >= h) {
+        src_surface = src_tex->handed_from;
+        src_rt = src_surface->texture.get();
+      } else if (src_tex->held_current && src_tex->held &&
+                 src_tex->held->texture && !src_tex->handed_color &&
+                 src_tex->held->format == depth->format &&
+                 src_tex->held->samples == depth->samples &&
+                 src_tex->held->host_width >= w &&
+                 src_tex->held->host_height >= h) {
+        src_image = src_tex->held.get();
+        src_rt = src_image->texture.get();
+      }
+      plume::RenderFramebuffer *framebuffer =
+          src_rt ? GetFramebufferLocked(nullptr, 0, depth) : nullptr;
+      if (src_rt && framebuffer) {
+        plume::RenderCommandList *cmd = s.command_list;
+        if (src_surface)
+          TransitionSurfaceLocked(src_surface,
+                                  plume::RenderTextureLayout::COPY_SOURCE);
+        else
+          TransitionDepthImageLocked(*src_image,
+                                     plume::RenderTextureLayout::COPY_SOURCE);
+        TransitionSurfaceLocked(depth, plume::RenderTextureLayout::COPY_DEST);
+        const plume::RenderBox box(0, 0, int32_t(w), int32_t(h));
+        cmd->copyTextureRegion(
+            plume::RenderTextureCopyLocation::Subresource(depth->texture.get()),
+            plume::RenderTextureCopyLocation::Subresource(src_rt), 0, 0, 0,
+            &box);
+        TransitionSurfaceLocked(depth, plume::RenderTextureLayout::DEPTH_WRITE);
+        cmd->setFramebuffer(framebuffer);
+        cmd->setViewports(
+            plume::RenderViewport(0.0f, 0.0f, float(w), float(h), 0.0f, 1.0f));
+        cmd->setScissors(plume::RenderRect(0, 0, int32_t(w), int32_t(h)));
+        // Stencil-only clear preserves the copied depth while zeroing stencil
+        // (matches stock restore).
+        cmd->clearDepthStencil(false, true, 1.0f, 0, nullptr, 0);
+        depth->restored_from_seq = color->write_seq;
+        ++depth->writes;
+        depth->write_seq = ++g_surface_write_seq;
+        g_bound.framebuffer = nullptr;
+        g_bound.pipeline = nullptr;
+        g_bound.layout = false;
+        g_bound.viewport_set = false;
+        static uint32_t logged = 0;
+        if (logged++ < 8)
+          RGPU_INFO("[renut] direct EDRAM depth restore: copied {}x{} D24S8 "
+                    "from {:08X} ({}) -> depth {:08X} + stencil clear",
+                    w, h, src_tex->guest_va,
+                    src_surface ? "handed_from" : "held", depth->guest_va);
+        return true;
+      }
+    }
+  }
   static std::unique_ptr<plume::RenderShader> ps;
   static bool ps_tried = false;
   if (!ps_tried) {
@@ -20656,7 +20826,8 @@ bool DrawSampleGridResolveLocked(HostSurface *grid, HostTexture *dest,
 // 'split_surface', DrawResolveCopy's source with the split diagnostic on (its
 // parts 1 and 2 are marked here, part 0 there); null for none (the staging
 // sources).
-plume::RenderPipeline *EnsureResolveCopyPipelineLocked(plume::RenderFormat format) {
+plume::RenderPipeline *
+EnsureResolveCopyPipelineLocked(plume::RenderFormat format) {
   auto &s = State();
   auto &pipeline = s.resolve_copy_pipelines[uint32_t(format)];
   if (!pipeline) {
@@ -20681,9 +20852,9 @@ void RecordResolveCopyLocked(plume::RenderCommandList *cmd,
                              plume::RenderFramebuffer *fb, uint32_t fb_w,
                              uint32_t fb_h, const plume::RenderRect &scissor,
                              plume::RenderPipeline *pipeline,
-                             uint32_t source_slot, const plume::RenderRect &rect,
-                             uint32_t host_x, uint32_t host_y,
-                             float color_scale,
+                             uint32_t source_slot,
+                             const plume::RenderRect &rect, uint32_t host_x,
+                             uint32_t host_y, float color_scale,
                              const HostSurface *split_surface) {
   auto &s = State();
   if (split_surface) [[unlikely]] {
@@ -20692,7 +20863,8 @@ void RecordResolveCopyLocked(plume::RenderCommandList *cmd,
         s, SasrtResolvePartLabel(split_surface, 1)); // its resolves a frame
   }
   cmd->setFramebuffer(fb);
-  cmd->setViewports(plume::RenderViewport(0.0f, 0.0f, float(fb_w), float(fb_h)));
+  cmd->setViewports(
+      plume::RenderViewport(0.0f, 0.0f, float(fb_w), float(fb_h)));
   cmd->setScissors(scissor);
   cmd->setGraphicsPipelineLayout(s.utility_layout.get());
   cmd->setPipeline(pipeline);
@@ -20712,9 +20884,9 @@ void RecordResolveCopyLocked(plume::RenderCommandList *cmd,
     gpu_profile::Mark(s, SasrtResolvePartLabel(split_surface, 2));
 }
 
-plume::RenderFramebuffer *
-GetSubresourceCopyFramebufferLocked(HostTexture *dest, uint32_t level,
-                                    uint32_t slice) {
+plume::RenderFramebuffer *GetSubresourceCopyFramebufferLocked(HostTexture *dest,
+                                                              uint32_t level,
+                                                              uint32_t slice) {
   for (const HostTexture::SubresourceCopyTarget &sct :
        dest->subresource_copy_targets) {
     if (sct.level == level && sct.slice == slice)
@@ -20774,10 +20946,9 @@ bool DrawCopyFromSlotLocked(uint32_t source_slot, HostTexture *dest,
   }
   plume::RenderCommandList *cmd = s.command_list;
   TransitionTextureLocked(dest, plume::RenderTextureLayout::COLOR_WRITE);
-  const plume::RenderRect scissor(
-      int32_t(host_x), int32_t(host_y),
-      int32_t(host_x) + (rect.right - rect.left),
-      int32_t(host_y) + (rect.bottom - rect.top));
+  const plume::RenderRect scissor(int32_t(host_x), int32_t(host_y),
+                                  int32_t(host_x) + (rect.right - rect.left),
+                                  int32_t(host_y) + (rect.bottom - rect.top));
   RecordResolveCopyLocked(cmd, dest->copy_framebuffer.get(), dest->alloc_width,
                           dest->alloc_height, scissor, pipeline, source_slot,
                           rect, host_x, host_y, color_scale, split_surface);
@@ -20811,8 +20982,9 @@ bool DrawCopyToSubresourceLocked(uint32_t source_slot, HostTexture *dest,
   const plume::RenderRect scissor(int32_t(host_x), int32_t(host_y),
                                   int32_t(host_x) + copy_w,
                                   int32_t(host_y) + copy_h);
-  // Sleeping_Dogs-nx (Phase 3): render directly into a single-mip/single-slice 2D view of Tex2D/Cube on Deko3D so
-  // cubemap faces and mip-chain resolves avoid scratch copyTextureRegion (BXcm K BXrci full GPU stalls).
+  // Sleeping_Dogs-nx (Phase 3): render directly into a single-mip/single-slice
+  // 2D view of Tex2D/Cube on Deko3D so cubemap faces and mip-chain resolves
+  // avoid scratch copyTextureRegion (BXcm K BXrci full GPU stalls).
   if (IsDeko3D() && z == 0 &&
       (dest->dimension == TextureDimension::Tex2D ||
        dest->dimension == TextureDimension::Cube) &&
@@ -21040,15 +21212,14 @@ void FlushStripPendingLocked(HostSurface *s) {
       const ClearRect src_rect{ps.src[0], ps.src[1], ps.src[2], ps.src[3]};
       bool resolved = false;
       if (s->depth) {
-        resolved =
-            ResolveDepth(s, d, src_rect, ps.dest_x, ps.dest_y, ps.words);
+        resolved = ResolveDepth(s, d, src_rect, ps.dest_x, ps.dest_y, ps.words);
       } else {
         if (d->handed_from || d->held_current)
           MaterialiseLocked(*d, false);
-        const plume::RenderRect rect = ScaleRect(
-            plume::RenderRect(src_rect.x1, src_rect.y1, src_rect.x2,
-                              src_rect.y2),
-            s->scale);
+        const plume::RenderRect rect =
+            ScaleRect(plume::RenderRect(src_rect.x1, src_rect.y1, src_rect.x2,
+                                        src_rect.y2),
+                      s->scale);
         const uint32_t host_x = uint32_t(s->scale.Coord(ps.dest_x));
         const uint32_t host_y = uint32_t(s->scale.Coord(ps.dest_y));
         resolved = DrawResolveCopy(s, d, rect, host_x, host_y);
@@ -21212,10 +21383,6 @@ void ClearTargetsLocked(const u32 *target_words, const float *viewport,
     return;
   ClearTargets(targets, flags, clear_rect, color, depth, stencil);
 }
-
-// banjo-nx (2026-10-19, banjo_renut_depth_words_lazy): a destination's first
-// resolves write the words either way.
-constexpr uint32_t kDepthWordsProbe = 300;
 
 // renut-ultimate (2026-11-13, sasrt-nx's resolve project R1; logging only, off
 // by default): per depth resolve destination (guest address and size, the first
@@ -21481,15 +21648,15 @@ static uint64_t ResolveSignature(const HostSurface *surface,
 }
 
 bool StripHandOverEligibleLocked(const HostSurface *s, const HostTexture *d,
-                                 u32 slice, u32 z, u32 dest_level,
-                                 int exp_bias, bool words) {
+                                 u32 slice, u32 z, u32 dest_level, int exp_bias,
+                                 bool words) {
   if (!IsDeko3D() || !banjo::renut_gpu::StripHandOverOn() || slice != 0 ||
-      z != 0 || dest_level != 0 || exp_bias != 0 || (words && (!s || !s->depth)))
+      z != 0 || dest_level != 0 || exp_bias != 0 ||
+      (words && (!s || !s->depth)))
     return false;
   if (!s || !d || !s->texture ||
-      s->samples != plume::RenderSampleCount::COUNT_1 ||
-      d->width != s->width || d->height != s->height ||
-      d->scale != s->scale ||
+      s->samples != plume::RenderSampleCount::COUNT_1 || d->width != s->width ||
+      d->height != s->height || d->scale != s->scale ||
       d->alloc_width != s->scale.Size(s->width) ||
       d->alloc_height != s->scale.Size(s->height) ||
       d->dimension != TextureDimension::Tex2D || d->stacked ||
@@ -21508,16 +21675,16 @@ bool TryStripResolveLocked(HostSurface *surface, HostTexture *dest,
                            u32 slice, u32 z, u32 dest_level, int exp_bias,
                            bool words, uint64_t sig) {
   if (!StripHandOverEligibleLocked(surface, dest, slice, z, dest_level,
-                                    exp_bias, words))
+                                   exp_bias, words))
     return false;
-  // Case 1: Complementary bottom strip matching a deferred Strip 0 on the same surface -> coalesce into whole handover.
+  // Case 1: Complementary bottom strip matching a deferred Strip 0 on the same
+  // surface -> coalesce into whole handover.
   if (surface->pending_strip.dest == dest &&
       surface->pending_strip.generation == surface->generation &&
       surface->pending_strip.writes == surface->writes && src.x1 == 0 &&
       src.x2 == int32_t(surface->width) &&
       src.y1 == surface->pending_strip.src[3] &&
-      src.y2 == int32_t(surface->height) && dest_x == 0 &&
-      dest_y == src.y1) {
+      src.y2 == int32_t(surface->height) && dest_x == 0 && dest_y == src.y1) {
     const bool use_words = surface->pending_strip.words || words;
     surface->pending_strip = {};
     if (dest->strip_pending_sources)
@@ -21550,7 +21717,8 @@ bool TryStripResolveLocked(HostSurface *surface, HostTexture *dest,
     }
     return false;
   }
-  // Case 2: Start of a top-strip resolve covering (0,0)-(W,H_top) -> defer until bottom strip or flush.
+  // Case 2: Start of a top-strip resolve covering (0,0)-(W,H_top) -> defer
+  // until bottom strip or flush.
   if (!surface->pending_strip.dest && !surface->deferred_strip_clear.active &&
       !surface->handed && src.x1 == 0 && src.y1 == 0 &&
       src.x2 == int32_t(surface->width) && src.y2 > 0 &&

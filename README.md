@@ -24,7 +24,7 @@ API, **deko3d**, via Renut's renderer (from [reNut](https://github.com/masterspi
 
 ## How to install
 
-1. Download **`sleeping-dogs-nx-v1.0.1.zip`** from
+1. Download **`sleeping-dogs-nx-v1.0.2.zip`** from
    [Releases](https://github.com/BanhMi93P/sleeping-dogs-nx/releases) and extract it to the root of your Switch SD card
    (`sdmc:/`), creating `sdmc:/switch/Sleeping_Dogs-nx/`.
 2. Copy your unpacked Xbox 360 base game files (`default.xex`, `Data/`, `.big`/`.bix`/`.bik`/`.pck`, etc.) into
@@ -93,9 +93,9 @@ Use the tables below to verify that your release files and Xbox 360 inputs match
 
 | File | Size | SHA-256 | MD5 |
 | --- | --- | --- | --- |
-| `sleeping-dogs-nx-v1.0.1.zip` | `90,289,455 B` (`86.11 MiB`) | `3a07a3a9fde45ec31eb27d46c94350cca5f8861e5c64804cc51ac53acf7125ae` | `92c45f2a39dd8a5c1582ab4838a35145` |
-| `Sleeping_Dogs-nx.nro` | `99,356,800 B` (`94.75 MiB`) | `749ea90b4b6bd79896bc5ff28b3cca23c92b4050a0b0546e1bf53c30960a5845` | `4be5634603fe4087522b7999363d75af` |
-| `Sleeping_Dogs-nx.toml` | `2,774 B` | `a6a86f514ad4d26043e03b17cbce0729474cfde727561a9d1ba3abb3e2456887` | `3be8222681970f9efd0bf48843c30220` |
+| `sleeping-dogs-nx-v1.0.2.zip` | `90,670,571 B` (`86.47 MiB`) | `90eaf6b63008c25038805bae9b74da17e81be91a10480c24f7ea3714a5b20804` | `628d672b0dc8778bf7a70d39ae1f18a4` |
+| `Sleeping_Dogs-nx.nro` | `100,302,976 B` (`95.66 MiB`) | `2311af11b60275e2bbc0250be6da0d53f3a01e19298148270296186b3437eb58` | `9d525141704f4001f906370f1cae558a` |
+| `Sleeping_Dogs-nx.toml` | `2,945 B` | `662fb9b6bc9a83c5fae220a4a2e808e5a6a7824a424c5b800ce73dc3c12ea726` | `c6b712adf080d5cbbc3560c6c1d04b31` |
 | `deko3d_glsl.bin` | `35,399,912 B` (`33.76 MiB`) | `6984a341c93ecab1f4568569a93b945368e00c398e663007a0c70df1efbc7b25` | `ef16e7d1a849759f98f231a46219a554` |
 | `deko3d_shaders.bin` | `38,737,540 B` (`36.94 MiB`) | `8d7a988f4e7b4cc0fe722d8d6469c1cb2c6367ef96ac26692bbf461bce7642c9` | `243ee826bf58acfce77eba2a8c9ad2a3` |
 | `deko3d_shaders.bin.idx` | `125,152 B` (`0.12 MiB`) | `23a9e35f33ba22480c871f13d05b0b4bc04cec6cfe156a0d1c4510c76dfe2ebe` | `7c363641e32e4e016fa7a3ca6d3e93d2` |
@@ -207,25 +207,25 @@ Press **`+` and `−` together** at any time during gameplay (or use touch navig
 
 ## Performance, Clocks & Recommended Overclock
 
-Measured directly on Nintendo Switch hardware (`Wave 5D`, open-world Hong Kong gameplay):
+Measured directly on Nintendo Switch hardware (`v1.0.2`, open-world Hong Kong gameplay):
 
 <div align="center">
 
 | Profile / Preset | Clock Speeds (`CPU / GPU / RAM`) | Measured Performance | Notes |
 | --- | --- | --- | --- |
-| **Default Release 720p** *(2 cascades, `0.67x` shadows, heavy post-FX off)* | **Stock Handheld (`1020 / 460.8 [APM] / 1331.2 MHz`)** | **~29.9 FPS avg** (`26–33 FPS` steady; dips to `~22–25 FPS` during dense streaming) | GPU `~25.2 ms`, render thread `~18.6 ms` |
-| **Full Stock Xbox 360 720p** *(SSAO, Planar Refl, 3 cascades, `1.0x` shadows)* | **Stock Handheld (`1020 / 460.8 [APM] / 1331.2 MHz`)** | **~18–22 FPS** | GPU `~31 ms`, render thread `~37 ms` |
-| **Balanced Stock Clocks** *(switch to `540p`, `0.5x` shadows, `1` cascade via `+` + `−`)* | **Stock Handheld (`1020 / 460.8 [APM] / 1331.2 MHz`)** | **~30 FPS smooth** | No overclock required |
+| **Default Release 720p (`v1.0.2`)** *(2 cascades, `0.67x` shadows, heavy post-FX off)* | **Light CPU OC (`1224 / 460.8 / 1331.2 MHz`)** | **`~31.4 FPS` avg** (`31.6 FPS` steady, **`37.6 FPS` peak**) | **`+39%` vs `v1.0.1`** (`22.6 FPS` → `31.4 FPS`, `0/s` ObjectTable contention) |
+| **Full Stock Xbox 360 720p** *(SSAO, Planar Refl, 3 cascades, `1.0x` shadows)* | **Stock Handheld (`1020 / 460.8 [APM] / 1331.2 MHz`)** | **~18–22 FPS** | Heavy GPU + CPU stock preset |
+| **Balanced Stock Clocks** *(switch to `540p`, `0.5x` shadows, `1` cascade via `+` + `−`)* | **Stock Handheld (`1020 / 460.8 [APM] / 1331.2 MHz`)** | **~30+ FPS smooth** | No overclock required |
 | **Recommended OC — Stable 30 FPS (Default 720p)** | **`CPU 1428–1581 MHz` / `GPU 460.8–537.6 MHz` / `RAM 1600 MHz`** | **Stable locked 30 FPS** | Optional `frame_cap = "30"` for flat `33.3 ms` frame pacing |
 | **Recommended OC — Stable 30 FPS (Full Stock 720p Quality)** | **`CPU 1581–1785 MHz` / `GPU 614.4–768 MHz` / `RAM 1600+ MHz`** | **Stable 30 FPS** with SSAO & Planar Reflections ON | Recommended docked or on charger |
 
 </div>
 
-- **Recommended `sys-clk` / `Horizon OC` sweet spot for handheld play:** Overclocking **CPU to `1428 MHz`** (optionally up to `1581 MHz`, `GPU 460.8–537.6 MHz`, `RAM 1600 MHz`) is recommended for a smooth experience at native `720p`.
+- **Recommended `sys-clk` / `Horizon OC` sweet spot for handheld play:** **`CPU 1224 MHz`** now averages **`~31.4 FPS`** in `v1.0.2`, and overclocking **CPU to `1428 MHz`** (optionally up to `1581 MHz`, `GPU 460.8–537.6 MHz`, `RAM 1600 MHz`) keeps `30 FPS` locked even in heavy scenes.
 - You can also tune `Draw Distance`, `Pedestrian Density`, `Traffic Density`, `Shadow Cascades`, and post-FX toggles live via the **`+` + `−`** menu.
 
 > [!NOTE]
-> **Known Issues & Notes (`v1.0.1`):**
+> **Known Issues & Notes (`v1.0.2`):**
 > - **Dynamic Resolution:** Enabling Dynamic Resolution (`banjo_renut_dynamic_resolution`) can currently cause graphical glitches/artifacts — leave it **Off** (default); this will be fixed in a future update.
 > - **Opening Chase Scene:** The opening chase sequence at the start of the game is very heavy and FPS will temporarily drop into the **20s (`2x FPS`)** before recovering during regular gameplay. Overclocking **CPU to `1428 MHz`** is recommended for smoother play.
 > - **Environment Shadows:** Environment shadows are currently missing/incomplete and will also be fixed in a future update.
@@ -242,7 +242,7 @@ Community guides:
 
 ## How it works
 
-- **Static recompilation, not emulation.** [ReXGlue](https://github.com/rexglue/rexglue-sdk) translates PowerPC functions from `default.xex` + TU1 `default.xexp` (`0.0.1.12`) to C++, compiled to AArch64 with LTO, **326** localized in-place hot copies (`app/src/cpu/hot/localized_bulk.txt`), and **11** hand-written ARM64 NEON kernels (`app/src/cpu/hot/banjo_hand_natives.h`): `XDK memcpy/memset/exp`, 3D atmospheric fog LUT (`sub_82700BE0`), Hi-Z software rasterizer (`sub_82870D58`), frustum & Hi-Z culler (`sub_8233EB80`), tile culler (`sub_82704B70`), and 3 vertex skinning variants (`sub_826F72A0`, `sub_826F7B88`, `sub_82335880`).
+- **Static recompilation, not emulation.** [ReXGlue](https://github.com/rexglue/rexglue-sdk) translates PowerPC functions from `default.xex` + TU1 `default.xexp` (`0.0.1.12`) to C++, compiled to AArch64 with LTO, **499** localized in-place hot copies (`app/src/cpu/hot/localized_bulk.txt`), **249** functions placed in `.text.hot`, **17** hand-written ARM64 NEON/native kernels (`app/src/cpu/hot/banjo_hand_natives.h`): `XDK memcpy/memset/exp`, 3D atmospheric fog LUT (`sub_82700BE0`), Hi-Z software rasterizer (`sub_82870D58`), frustum & Hi-Z culler (`sub_8233EB80`), AABB frustum/LOD projection (`sub_822730E8`), tile culler (`sub_82704B70`), transform hierarchy (`sub_8226D480`), 40-bit quaternion unpacker (`sub_828AD3A0`), Wwise overlap-add/pitch/Huffman (`sub_82B40278`, `sub_82B0F300`, `sub_82B43B40`), and 3 chunked vertex skinning variants (`sub_826F72A0`, `sub_826F7B88`, `sub_82335880`), paired with lock-free atomic `ObjectTable` and `BaseHeap::QueryProtect` paths and Horizon futex sync.
 - **Native deko3d Xenos renderer.** Xbox 360 D3D9 command streams run natively on the Switch Maxwell GPU via Renut's renderer and [plume](https://github.com/renderbag/plume)'s deko3d backend, featuring `RG11B10` EDRAM HDR, EDRAM depth restore & multi-mip resolves, shadow depth-strip handover, `tex2Dbias` LOD fixes, pooled render targets (`sasrt_dedicated_targets = false`), and GPU/CPU skinning VB coherency tracking.
 - **Precompiled shader cache.** **19,423** translated GLSL shaders (`deko3d_glsl.bin`) and **7,817** precompiled Maxwell DKSH binaries (`deko3d_shaders.bin` + `.idx`) prevent gameplay shader-compilation hitches.
 - **Built-in Switch UX.** 3-second embedded startup splash (`startup.png`), automatic raw STFS Title Update (`tu0000000c_00000000`) & 26-DLC installer (`installer.jpg`, `sd_startup_overlay.cpp`) with automatic raw-file cleanup, UTF-8 NACP metadata, printed Switch A/B/X/Y mapping, and live `+` + `−` settings menu (`sleeping_dogs_graphics.cpp`).

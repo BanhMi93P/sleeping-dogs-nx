@@ -787,6 +787,7 @@ namespace {
 struct NamedValue {
   std::string prefix;
   long value;
+  int preferred = -1;
 };
 std::once_flag g_named_once;
 std::vector<NamedValue> g_named_priority, g_named_cores;
@@ -809,7 +810,15 @@ void ParseNamed(const std::string& spec, long lo, long hi, std::vector<NamedValu
     char* tail = nullptr;
     const long v = std::strtol(item.c_str() + eq + 1, &tail, 0);
     if (b == a || tail == item.c_str() + eq + 1 || v < lo || v > hi) continue;
-    out.push_back({item.substr(a, b - a), v});
+    int pref = -1;
+    if (tail && *tail == '@') {
+      char* ptail = nullptr;
+      const long pv = std::strtol(tail + 1, &ptail, 0);
+      if (ptail != tail + 1 && pv >= 0 && pv <= 3 && ((v & (1L << pv)) != 0)) {
+        pref = int(pv);
+      }
+    }
+    out.push_back({item.substr(a, b - a), v, pref});
   }
 }
 
@@ -855,8 +864,14 @@ int RexSwitchApplyNamedPriority(unsigned handle, const char* name) {
   int result = -1;  // (the exemption above needs no table of these)
   if (const NamedValue* c = FindNamed(g_named_cores, name)) {
     const u32 mask = u32(c->value) & RexSwitchProcessCoreMask();
-    if (mask != 0 && R_SUCCEEDED(svcSetThreadCoreMask(handle, __builtin_ctz(mask), mask)))
-      g_named_applied.fetch_add(1, std::memory_order_relaxed);
+    if (mask != 0) {
+      int pref = c->preferred;
+      if (pref < 0 || ((mask & (1u << pref)) == 0u)) {
+        pref = __builtin_ctz(mask);
+      }
+      if (R_SUCCEEDED(svcSetThreadCoreMask(handle, pref, mask)))
+        g_named_applied.fetch_add(1, std::memory_order_relaxed);
+    }
   }
   if (const NamedValue* p = FindNamed(g_named_priority, name)) {
     if (R_SUCCEEDED(svcSetThreadPriority(handle, int(p->value)))) {

@@ -202,13 +202,16 @@ plume::RenderFormat PassthroughFormat(const DeclType &type, const FormatInfo &in
   }
 }
 
-u32 SwapDword(u32 value, u32 endian) {
+[[gnu::always_inline]] inline u32 SwapDword(u32 value, u32 endian) {
   switch (endian) {
   case 1: // 8in16
     return ((value & 0x00FF00FFu) << 8) | ((value >> 8) & 0x00FF00FFu);
   case 2: // 8in32
-    return (value << 24) | ((value << 8) & 0x00FF0000u) | ((value >> 8) & 0x0000FF00u) |
-           (value >> 24);
+#if defined(_MSC_VER)
+    return _byteswap_ulong(value);
+#else
+    return __builtin_bswap32(value);
+#endif
   case 3: // 16in32
     return (value << 16) | (value >> 16);
   default:
@@ -219,10 +222,24 @@ u32 SwapDword(u32 value, u32 endian) {
 // Guest words are stored big-endian in memory; the fetch constant's endian
 // mode describes the swap from that storage to the GPU's word value.
 template <u32 kEndian>
-u32 LoadGuestWord(const u8 *p) {
+[[gnu::always_inline]] inline u32 LoadGuestWord(const u8 *p) {
   u32 raw;
   std::memcpy(&raw, p, 4);  // host (little-endian) view of the stored bytes
-  return SwapDword(raw, kEndian);
+  if constexpr (kEndian == 0) {
+    return raw;
+  } else if constexpr (kEndian == 1) {
+    return ((raw & 0x00FF00FFu) << 8) | ((raw >> 8) & 0x00FF00FFu);
+  } else if constexpr (kEndian == 2) {
+#if defined(_MSC_VER)
+    return _byteswap_ulong(raw);
+#else
+    return __builtin_bswap32(raw);
+#endif
+  } else if constexpr (kEndian == 3) {
+    return (raw << 16) | (raw >> 16);
+  } else {
+    return SwapDword(raw, kEndian);
+  }
 }
 
 float HalfToFloat(u16 h) {
@@ -366,10 +383,12 @@ void ExpandLoop(const u8 *src, u32 src_stride, u8 *dst, u32 dst_stride, u32 coun
   // banjo-nx (2026-10-23, batch 5): the identity swizzle (most elements) stores the four decoded slots as they are:
   // the indexed picks of the general loop were its hottest line (vertex_format.cpp:250, 4 % of the render thread at
   // high clocks). The same bytes.
-  if (pick[0] == 0 && pick[1] == 1 && pick[2] == 2 && pick[3] == 3) {
+  if (pick[0] == 0 && pick[1] == 1 && pick[2] == 2 && (pick[3] == 3 || pick[3] == 5)) {
     for (u32 v = 0; v < count; ++v, src += src_stride, dst += dst_stride) {
       float c[6] = {0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f};
       decode(src, c);
+      if (pick[3] == 5)
+        c[3] = 1.0f;
       std::memcpy(dst, c, 16);
     }
     return;
@@ -387,6 +406,62 @@ void ExpandLoop(const u8 *src, u32 src_stride, u8 *dst, u32 dst_stride, u32 coun
 // word, 16-bit ones too: with the usual 8in32 fetch, x is the second halfword
 // in memory. The bound swizzle (BoundDeclType) or the shader's own (.yx,
 // .yxwz) swaps them back.
+#if defined(__aarch64__)
+template <u32 kEndian, int kShl0, int kShl1, int kShl2, int kSar0, int kSar1, int kSar2,
+          int kUShr0, int kUShr1, int kUShr2, uint32_t kMask0, uint32_t kMask1, uint32_t kMask2>
+inline void ExpandPacked3Neon(const u8 *src, u32 src_stride, u8 *dst, u32 dst_stride, u32 count,
+                              bool is_signed, float d0, float d1, float d2) {
+  static constexpr int32_t kShl[4] = {kShl0, kShl1, kShl2, 0};
+  static constexpr int32_t kSar[4] = {kSar0, kSar1, kSar2, 0};
+  static constexpr int32_t kUShr[4] = {-kUShr0, -kUShr1, -kUShr2, 0};
+  static constexpr uint32_t kMask[4] = {kMask0, kMask1, kMask2, 0u};
+  const float inv_arr[4] = {1.0f / d0, 1.0f / d1, 1.0f / d2, 0.0f};
+  const float32x4_t inv_denom = vld1q_f32(inv_arr);
+  const float32x4_t neg1 = vdupq_n_f32(-1.0f);
+  if (is_signed) {
+    const int32x4_t shl = vld1q_s32(kShl);
+    const int32x4_t sar = vld1q_s32(kSar);
+    auto expand1 = [&](const u8 *sptr, u8 *dptr) {
+      const u32 w = LoadGuestWord<kEndian>(sptr);
+      const int32x4_t s = vshlq_s32(vshlq_s32(vdupq_n_s32(int32_t(w)), shl), sar);
+      const float32x4_t res = vmaxq_f32(vmulq_f32(vcvtq_f32_s32(s), inv_denom), neg1);
+      vst1q_f32(reinterpret_cast<float *>(dptr), vsetq_lane_f32(1.0f, res, 3));
+    };
+    u32 v = 0;
+    for (; v + 4 <= count; v += 4, src += src_stride * 4, dst += dst_stride * 4) {
+      __builtin_prefetch(src + 256, 0, 3);
+      expand1(src, dst);
+      expand1(src + src_stride, dst + dst_stride);
+      expand1(src + src_stride * 2, dst + dst_stride * 2);
+      expand1(src + src_stride * 3, dst + dst_stride * 3);
+    }
+    for (; v < count; ++v, src += src_stride, dst += dst_stride) {
+      expand1(src, dst);
+    }
+  } else {
+    const int32x4_t ushr = vld1q_s32(kUShr);
+    const uint32x4_t mask = vld1q_u32(kMask);
+    auto expand1 = [&](const u8 *sptr, u8 *dptr) {
+      const u32 w = LoadGuestWord<kEndian>(sptr);
+      const uint32x4_t u = vandq_u32(vshlq_u32(vdupq_n_u32(w), ushr), mask);
+      const float32x4_t res = vmulq_f32(vcvtq_f32_u32(u), inv_denom);
+      vst1q_f32(reinterpret_cast<float *>(dptr), vsetq_lane_f32(1.0f, res, 3));
+    };
+    u32 v = 0;
+    for (; v + 4 <= count; v += 4, src += src_stride * 4, dst += dst_stride * 4) {
+      __builtin_prefetch(src + 256, 0, 3);
+      expand1(src, dst);
+      expand1(src + src_stride, dst + dst_stride);
+      expand1(src + src_stride * 2, dst + dst_stride * 2);
+      expand1(src + src_stride * 3, dst + dst_stride * 3);
+    }
+    for (; v < count; ++v, src += src_stride, dst += dst_stride) {
+      expand1(src, dst);
+    }
+  }
+}
+#endif
+
 template <u32 kEndian>
 void ExpandElement(const HostVertexElement &e, const u8 *src, u32 src_stride, u8 *dst,
                    u32 dst_stride, u32 count) {
@@ -419,6 +494,18 @@ void ExpandElement(const HostVertexElement &e, const u8 *src, u32 src_stride, u8
     break;
   }
   case k10_11_11: {
+#if defined(__aarch64__)
+    if (!type.is_integer && type.swizzle[0] == 0 && type.swizzle[1] == 1 && type.swizzle[2] == 2 &&
+        (type.swizzle[3] == 3 || type.swizzle[3] == 5)) {
+      if (type.is_signed)
+        ExpandPacked3Neon<kEndian, 21, 10, 0, -21, -21, -22, 0, 11, 22, 0x7FFu, 0x7FFu, 0x3FFu>(
+            src, src_stride, dst, dst_stride, count, true, 1023.0f, 1023.0f, 511.0f);
+      else
+        ExpandPacked3Neon<kEndian, 21, 10, 0, -21, -21, -22, 0, 11, 22, 0x7FFu, 0x7FFu, 0x3FFu>(
+            src, src_stride, dst, dst_stride, count, false, 2047.0f, 2047.0f, 1023.0f);
+      break;
+    }
+#endif
     const ComponentTables &t = PackedComponentTables();
     const float *t11 = t.b11[TableIndex(type)], *t10 = t.b10[TableIndex(type)];
     expand([&](const u8 *p, float c[6]) {
@@ -430,6 +517,18 @@ void ExpandElement(const HostVertexElement &e, const u8 *src, u32 src_stride, u8
     break;
   }
   case k11_11_10: {
+#if defined(__aarch64__)
+    if (!type.is_integer && type.swizzle[0] == 0 && type.swizzle[1] == 1 && type.swizzle[2] == 2 &&
+        (type.swizzle[3] == 3 || type.swizzle[3] == 5)) {
+      if (type.is_signed)
+        ExpandPacked3Neon<kEndian, 22, 11, 0, -22, -21, -21, 0, 10, 21, 0x3FFu, 0x7FFu, 0x7FFu>(
+            src, src_stride, dst, dst_stride, count, true, 511.0f, 1023.0f, 1023.0f);
+      else
+        ExpandPacked3Neon<kEndian, 22, 11, 0, -22, -21, -21, 0, 10, 21, 0x3FFu, 0x7FFu, 0x7FFu>(
+            src, src_stride, dst, dst_stride, count, false, 1023.0f, 2047.0f, 2047.0f);
+      break;
+    }
+#endif
     const ComponentTables &t = PackedComponentTables();
     const float *t11 = t.b11[TableIndex(type)], *t10 = t.b10[TableIndex(type)];
     expand([&](const u8 *p, float c[6]) {

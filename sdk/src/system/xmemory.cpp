@@ -1178,6 +1178,10 @@ struct PageAccessChange {
   PageAccessChange(const PageAccessChange &) = delete;
   PageAccessChange &operator=(const PageAccessChange &) = delete;
 };
+
+inline void StorePageEntryAtomic(PageEntry& dst, PageEntry val) noexcept {
+  __atomic_store_n(&dst.qword, val.qword, __ATOMIC_RELEASE);
+}
 }  // namespace
 
 std::unique_lock<std::recursive_mutex> BaseHeap::AcquireHostPageReconcileLock() const {
@@ -1450,8 +1454,9 @@ bool BaseHeap::Restore(stream::ByteStream* stream) {
   auto global_lock = AcquireHostPageReconcileLock();
 
   for (size_t i = 0; i < page_table_.size(); i++) {
-    auto& page = page_table_[i];
+    PageEntry page{};
     page.qword = stream->Read<uint64_t>();
+    StorePageEntryAtomic(page_table_[i], page);
     if (!page.state) {
       // Unallocated.
       continue;
@@ -1518,7 +1523,9 @@ bool BaseHeap::Restore(stream::ByteStream* stream) {
 void BaseHeap::Reset() {
   const PageAccessChange page_access_change;  // sasrt-nx (2026-11-20, sasrt_rt2_readable_memo)
   // TODO(DrChat): protect pages.
-  std::memset(page_table_.data(), 0, sizeof(PageEntry) * page_table_.size());
+  for (size_t i = 0; i < page_table_.size(); ++i) {
+    StorePageEntryAtomic(page_table_[i], PageEntry{0});
+  }
   // TODO(Triang3l): Remove access callbacks from pages if this is a physical
   // memory heap.
 }
@@ -1638,7 +1645,7 @@ bool BaseHeap::AllocFixed(uint32_t base_address, uint32_t size, uint32_t alignme
 
   // Set page state.
   for (uint32_t page_number = start_page_number; page_number <= end_page_number; ++page_number) {
-    auto& page_entry = page_table_[page_number];
+    PageEntry page_entry = page_table_[page_number];
     if (allocation_type & memory::kMemoryAllocationReserve) {
       if (!page_entry.state) {
         unreserved_page_count_--;
@@ -1650,6 +1657,7 @@ bool BaseHeap::AllocFixed(uint32_t base_address, uint32_t size, uint32_t alignme
     page_entry.allocation_protect = protect;
     page_entry.current_protect = protect;
     page_entry.state = memory::kMemoryAllocationReserve | allocation_type;
+    StorePageEntryAtomic(page_table_[page_number], page_entry);
   }
 
   if (!SyncHostPageAccess(start_page_number, end_page_number)) {
@@ -1828,7 +1836,7 @@ bool BaseHeap::AllocRange(uint32_t low_address, uint32_t high_address, uint32_t 
 
   // Set page state.
   for (uint32_t page_number = start_page_number; page_number <= end_page_number; ++page_number) {
-    auto& page_entry = page_table_[page_number];
+    PageEntry page_entry = page_table_[page_number];
     if (!page_entry.state) {
       unreserved_page_count_--;
     }
@@ -1837,6 +1845,7 @@ bool BaseHeap::AllocRange(uint32_t low_address, uint32_t high_address, uint32_t 
     page_entry.allocation_protect = protect;
     page_entry.current_protect = protect;
     page_entry.state = memory::kMemoryAllocationReserve | allocation_type;
+    StorePageEntryAtomic(page_table_[page_number], page_entry);
   }
 
   if (!SyncHostPageAccess(start_page_number, end_page_number)) {
@@ -1879,8 +1888,9 @@ bool BaseHeap::Decommit(uint32_t address, uint32_t size) {
 
   // Perform table change.
   for (uint32_t page_number = start_page_number; page_number <= end_page_number; ++page_number) {
-    auto& page_entry = page_table_[page_number];
+    PageEntry page_entry = page_table_[page_number];
     page_entry.state &= ~memory::kMemoryAllocationCommit;
+    StorePageEntryAtomic(page_table_[page_number], page_entry);
   }
 
   if (!SyncHostPageAccess(start_page_number, end_page_number)) {
@@ -1941,8 +1951,7 @@ bool BaseHeap::Release(uint32_t base_address, uint32_t* out_region_size) {
   // Perform table change.
   uint32_t end_page_number = base_page_number + base_page_entry.region_page_count - 1;
   for (uint32_t page_number = base_page_number; page_number <= end_page_number; ++page_number) {
-    auto& page_entry = page_table_[page_number];
-    page_entry.qword = 0;
+    StorePageEntryAtomic(page_table_[page_number], PageEntry{0});
     unreserved_page_count_++;
   }
 
@@ -2036,8 +2045,9 @@ bool BaseHeap::Protect(uint32_t address, uint32_t size, uint32_t protect, uint32
 
   // Perform table change.
   for (uint32_t page_number = start_page_number; page_number <= end_page_number; ++page_number) {
-    auto& page_entry = page_table_[page_number];
+    PageEntry page_entry = page_table_[page_number];
     page_entry.current_protect = protect;
+    StorePageEntryAtomic(page_table_[page_number], page_entry);
   }
 
   if (!SyncHostPageAccess(start_page_number, end_page_number)) {
@@ -2129,14 +2139,14 @@ bool BaseHeap::QueryBaseAndSize(uint32_t* in_out_address, uint32_t* out_size) {
 
 bool BaseHeap::QueryProtect(uint32_t address, uint32_t* out_protect) {
   uint32_t page_number = (address - heap_base_) >> page_size_shift_;
-  if (page_number > page_table_.size()) {
+  if (page_number >= page_table_.size()) {
     REXSYS_ERROR("BaseHeap::QueryProtect base page out of range");
     *out_protect = 0;
     return false;
   }
-  std::lock_guard<std::recursive_mutex> heap_lock(heap_mutex_);
-  auto page_entry = page_table_[page_number];
-  *out_protect = page_entry.current_protect;
+  PageEntry page_entry{};
+  page_entry.qword = __atomic_load_n(&page_table_[page_number].qword, __ATOMIC_ACQUIRE);
+  *out_protect = static_cast<uint32_t>(page_entry.current_protect);
   return true;
 }
 

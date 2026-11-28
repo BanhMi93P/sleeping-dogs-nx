@@ -65,6 +65,11 @@ struct HostSurface {
   // the colour surface's write it was last restored from (RestoreDepthFromColorLocked).
   uint64_t write_seq = 0;
   uint64_t restored_from_seq = 0;
+  // Sleeping_Dogs-nx (Wave 6B, sd_gpu_depth_restore_direct): direct D24S8->D24S8 copy metadata
+  // recorded when PS 9896291C997D3D94 (EDRAM depth-tile swap) is intercepted before FillTextures.
+  u32 sd_direct_depth_va = 0;
+  uint64_t sd_direct_depth_resolves = 0;
+  uint64_t sd_direct_depth_seq = 0;
   // sasrt-nx (2026-11-09, sasrt_rt_restore_candidates; port 54): a depth target's colour targets over its EDRAM base and
   // pitch that could be its restore's source, as of the target table's epoch 'sasrt_candidates_epoch' (0: not found yet).
   std::vector<HostSurface *> sasrt_restore_candidates;

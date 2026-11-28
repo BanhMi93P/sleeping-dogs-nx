@@ -3,15 +3,12 @@
 82F58028 23 console samples, 2246 instructions, 13 direct callees [base 82EF3828, k12]
 8231D750 22 console samples, 100 instructions, 5 direct callees [base 8230D850, k12]
 82876140 18 console samples, 262 instructions, 16 direct callees [base 8285F170, k12]
-82B40278 12 console samples, 368 instructions, 2 direct callees [base 82B291C0, k12]
 82266AC8 10 console samples, 558 instructions, 4 direct callees [base 82255E50, k12]
 82B49F60 9 console samples, 398 instructions, 2 direct callees [base 82B32EA8, sc=1.00]
 82BF73A8 8 console samples, 104 instructions, 2 direct callees [base 82BDBA38, k12]
 822555E8 8 console samples, 190 instructions, 4 direct callees [base 82244990, k12]
 82AFBC68 6 console samples, 108 instructions, 0 direct callees [base 82AE4980, k12]
 82CA2C68 6 console samples, 3098 instructions, 10 direct callees [base 82C872C0, sc=1.00]
-82B43B40 6 console samples, 146 instructions, 4 direct callees [base 82B2CA88, k12]
-82B0F300 6 console samples, 202 instructions, 2 direct callees [base 82AF8200, k12]
 82B13108 5 console samples, 80 instructions, 0 direct callees [base 82AFC008, k12]
 82F5E5B0 4 console samples, 200 instructions, 2 direct callees [base 82EF9DB0, k12]
 82262178 4 console samples, 500 instructions, 4 direct callees [base 82251500, k12]
@@ -54,7 +51,6 @@
 82262040 2 console samples, 78 instructions, 0 direct callees [base 822513C8, sc=1.00]
 827023E0 2 console samples, 370 instructions, 11 direct callees [base 826F3568, k12]
 82B40F40 2 console samples, 42 instructions, 0 direct callees [base 82B29E88, sc=1.00]
-8226D480 2 console samples, 448 instructions, 2 direct callees [base 8225C7D8, k12]
 8228E7E8 2 console samples, 120 instructions, 0 direct callees [base 8227E080, k12]
 822617B0 2 console samples, 92 instructions, 3 direct callees [base 82250B58, k12]
 82BF3C78 1 console samples, 48 instructions, 3 direct callees [base 82BD8308, k12]
@@ -143,7 +139,6 @@
 8287FDE8 1 console samples, 148 instructions, 4 direct callees [base 82868E60, k12]
 82271FE0 1 console samples, 112 instructions, 5 direct callees [base 82261328, k12]
 82964F00 1 console samples, 738 instructions, 8 direct callees [base 8294DE10, k12]
-828AD3A0 1 console samples, 64 instructions, 0 direct callees [base 828963A0, win=0.91]
 82ADB540 1 console samples, 54 instructions, 3 direct callees [base 82AC4348, k12]
 82B40B60 1 console samples, 248 instructions, 8 direct callees [base 82B29AA8, k12]
 82A36230 1 console samples, 86 instructions, 0 direct callees [base 82A1F3A8, k12]
@@ -281,7 +276,6 @@
 82A5F730 10 profile-500hz samples, 168 instructions, 6 direct callees [base 82A48810, k12]
 8261C538 10 profile-500hz samples, 104 instructions, 3 direct callees [base 8260F488, k12]
 82278DC8 10 profile-500hz samples, 104 instructions, 8 direct callees [base 82268110, k12]
-822730E8 10 profile-500hz samples, 260 instructions, 2 direct callees [base 82262438, k12]
 82702090 10 profile-500hz samples, 156 instructions, 6 direct callees [base 826F3218, k12]
 822560D8 10 profile-500hz samples, 92 instructions, 5 direct callees [base 82245480, k12]
 82887DD0 10 profile-500hz samples, 44 instructions, 2 direct callees [base 82870E48, sc=1.00]
@@ -325,3 +319,186 @@
 82ACED38 17 profile-500hz samples, 65 lines [base 82AB7E68, k12]
 82B7A978 16 profile-500hz samples, 90 lines [base 82B85200, k12]
 82AC6C18 16 profile-500hz samples, 116 lines [base 82AAFE50, sc=1.00]
+8299EAA0 180 TU1 samples (Havok/AI hot unlocalized)
+82A76C60 163 TU1 samples (Havok/physics hot unlocalized)
+82A35958 91 TU1 samples (Havok/AI hot unlocalized)
+82A8CB00 71 TU1 samples (Havok/physics hot unlocalized)
+8299F8B8 64 TU1 samples (Havok/AI hot unlocalized)
+8220DF00 61 TU1 samples (game update hot unlocalized)
+828C1790 40 TU1 samples (render/scene hot unlocalized)
+82B4A598 467 TU1 samples (Wwise hot unlocalized)
+82B46168 62 TU1 samples (Wwise stereo reverb hot unlocalized)
+82B46510 55 TU1 samples (Wwise stereo reverb hot unlocalized)
+82B46A98 48 TU1 samples (Wwise stereo reverb hot unlocalized)
+82B472C0 40 TU1 samples (Wwise stereo reverb hot unlocalized)
+82703670 4 console samples, 384 instructions, 8 direct callees
+8225F8A8 4 console samples, 76 instructions, 7 direct callees
+82268EF0 4 console samples, 404 instructions, 11 direct callees
+8222E778 3 console samples, 184 instructions, 2 direct callees
+82C5EE38 3 console samples, 254 instructions, 5 direct callees
+82230368 3 console samples, 96 instructions, 3 direct callees
+82268730 3 console samples, 70 instructions, 2 direct callees
+822812D8 3 console samples, 92 instructions, 3 direct callees
+8227CEB8 2 console samples, 172 instructions, 6 direct callees
+8225EC88 2 console samples, 134 instructions, 4 direct callees
+82263B90 2 console samples, 306 instructions, 7 direct callees
+822BC050 2 console samples, 170 instructions, 6 direct callees
+82B0FD20 2 console samples, 236 instructions, 2 direct callees
+82202D68 2 console samples, 268 instructions, 1 direct callees
+8223C608 2 console samples, 46 instructions, 6 direct callees
+82B1C160 2 console samples, 44 instructions, 4 direct callees
+827029A8 2 console samples, 334 instructions, 18 direct callees
+821D7160 2 console samples, 86 instructions, 0 direct callees
+828C2CD0 2 console samples, 42 instructions, 0 direct callees
+8226C480 2 console samples, 108 instructions, 6 direct callees
+821F5280 2 console samples, 662 instructions, 24 direct callees
+8225F160 2 console samples, 54 instructions, 3 direct callees
+82B3F2E0 2 console samples, 70 instructions, 5 direct callees
+8221A558 1 console samples, 254 instructions, 5 direct callees
+822594D0 1 console samples, 82 instructions, 4 direct callees
+8265CCA8 1 console samples, 490 instructions, 28 direct callees
+8223F470 1 console samples, 62 instructions, 7 direct callees
+829AA258 1 console samples, 118 instructions, 4 direct callees
+822F75E0 1 console samples, 166 instructions, 6 direct callees
+82260F48 1 console samples, 400 instructions, 15 direct callees
+82204D78 1 console samples, 92 instructions, 15 direct callees
+8228CD68 1 console samples, 46 instructions, 4 direct callees
+82276038 1 console samples, 116 instructions, 0 direct callees
+829058A0 1 console samples, 84 instructions, 0 direct callees
+8247E9C8 1 console samples, 180 instructions, 8 direct callees
+822C8288 1 console samples, 134 instructions, 4 direct callees
+821DECF0 1 console samples, 542 instructions, 12 direct callees
+82945580 1 console samples, 50 instructions, 2 direct callees
+82208650 1 console samples, 296 instructions, 10 direct callees
+82225E98 1 console samples, 222 instructions, 22 direct callees
+82276720 1 console samples, 102 instructions, 2 direct callees
+82264570 1 console samples, 72 instructions, 6 direct callees
+822573F8 1 console samples, 156 instructions, 11 direct callees
+82247198 1 console samples, 82 instructions, 3 direct callees
+822E05B8 1 console samples, 40 instructions, 3 direct callees
+821E90C8 1 console samples, 230 instructions, 11 direct callees
+821D73E0 1 console samples, 48 instructions, 4 direct callees
+82283EA8 1 console samples, 492 instructions, 18 direct callees
+821E3C30 1 console samples, 1174 instructions, 6 direct callees
+82B0DD20 1 console samples, 282 instructions, 3 direct callees
+8220E530 1 console samples, 124 instructions, 1 direct callees
+8261BE58 1 console samples, 68 instructions, 3 direct callees
+8230BE70 1 console samples, 54 instructions, 3 direct callees
+822959C0 1 console samples, 70 instructions, 4 direct callees
+822B7460 1 console samples, 534 instructions, 16 direct callees
+822ECC78 1 console samples, 50 instructions, 2 direct callees
+82290518 1 console samples, 58 instructions, 4 direct callees
+82272EE8 1 console samples, 128 instructions, 7 direct callees
+822CBE68 1 console samples, 2208 instructions, 45 direct callees
+822E04C8 1 console samples, 60 instructions, 3 direct callees
+822E8890 1 console samples, 42 instructions, 1 direct callees
+82274608 1 console samples, 54 instructions, 2 direct callees
+8234B948 1 console samples, 56 instructions, 0 direct callees
+82227818 1 console samples, 330 instructions, 10 direct callees
+822CBC48 1 console samples, 114 instructions, 0 direct callees
+82260708 1 console samples, 74 instructions, 5 direct callees
+823FEB10 1 console samples, 262 instructions, 10 direct callees
+82282438 1 console samples, 90 instructions, 5 direct callees
+822D9328 1 console samples, 48 instructions, 2 direct callees
+8225C958 1 console samples, 398 instructions, 14 direct callees
+82282618 1 console samples, 768 instructions, 11 direct callees
+822A3F50 1 console samples, 112 instructions, 4 direct callees
+822559F8 1 console samples, 202 instructions, 9 direct callees
+8299F728 1 console samples, 100 instructions, 3 direct callees
+82272650 1 console samples, 524 instructions, 5 direct callees
+82255958 1 console samples, 40 instructions, 4 direct callees
+8224BFC8 1 console samples, 50 instructions, 2 direct callees
+822BA0A0 1 console samples, 708 instructions, 19 direct callees
+8229B258 1 console samples, 226 instructions, 3 direct callees
+82367800 1 console samples, 232 instructions, 2 direct callees
+82271340 1 console samples, 548 instructions, 31 direct callees
+82B3EC18 1 console samples, 56 instructions, 4 direct callees
+82ABF9C0 1 console samples, 66 instructions, 7 direct callees
+82B0FA28 1 console samples, 190 instructions, 2 direct callees
+82ADC648 1 console samples, 54 instructions, 6 direct callees
+82703068 1 console samples, 130 instructions, 3 direct callees
+8261BF68 1 console samples, 272 instructions, 3 direct callees
+82233790 1 console samples, 42 instructions, 0 direct callees
+82C259A0 1 console samples, 62 instructions, 0 direct callees
+8230C308 1 console samples, 48 instructions, 2 direct callees
+82263118 1 console samples, 46 instructions, 3 direct callees
+822DD638 1 console samples, 234 instructions, 11 direct callees
+821DD7B8 1 console samples, 154 instructions, 6 direct callees
+8222CDA8 1 console samples, 72 instructions, 5 direct callees
+821D9EF8 1 console samples, 214 instructions, 10 direct callees
+8222A500 1 console samples, 484 instructions, 22 direct callees
+823BD278 1 console samples, 190 instructions, 5 direct callees
+821EB8C0 1 console samples, 828 instructions, 12 direct callees
+8225D288 1 console samples, 48 instructions, 4 direct callees
+82384B00 1 console samples, 82 instructions, 2 direct callees
+822B9FB0 1 console samples, 60 instructions, 3 direct callees
+8225EEA0 1 console samples, 66 instructions, 4 direct callees
+82281890 1 console samples, 502 instructions, 7 direct callees
+82263058 1 console samples, 48 instructions, 2 direct callees
+8227B830 1 console samples, 178 instructions, 8 direct callees
+8229DA08 1 console samples, 214 instructions, 19 direct callees
+82230540 1 console samples, 154 instructions, 9 direct callees
+822AECF8 1 console samples, 60 instructions, 0 direct callees
+82AF4080 1 console samples, 318 instructions, 6 direct callees
+82AF04C8 1 console samples, 40 instructions, 3 direct callees
+82AC30B0 1 console samples, 116 instructions, 6 direct callees
+82AE4C80 1 console samples, 82 instructions, 5 direct callees
+827045A8 1 console samples, 176 instructions, 7 direct callees
+826204E0 1 console samples, 52 instructions, 4 direct callees
+8221E848 1 console samples, 314 instructions, 9 direct callees
+824A8BF8 1 console samples, 84 instructions, 7 direct callees
+824A83E0 1 console samples, 54 instructions, 3 direct callees
+82279FA0 1 console samples, 56 instructions, 5 direct callees
+82278A90 1 console samples, 42 instructions, 7 direct callees
+82A81038 1 console samples, 92 instructions, 0 direct callees
+8298AAA8 1 console samples, 348 instructions, 9 direct callees
+8228F568 1 console samples, 168 instructions, 8 direct callees
+822B5EA0 1 console samples, 318 instructions, 9 direct callees
+8230D4A8 1 console samples, 336 instructions, 11 direct callees
+822F1468 1 console samples, 104 instructions, 5 direct callees
+824C3DB0 1 console samples, 136 instructions, 4 direct callees
+82235910 1 console samples, 328 instructions, 7 direct callees
+8227DA60 1 console samples, 52 instructions, 5 direct callees
+821CD230 1 console samples, 108 instructions, 11 direct callees
+822C3980 1 console samples, 58 instructions, 4 direct callees
+8221FE18 1 console samples, 190 instructions, 21 direct callees
+82274C18 1 console samples, 76 instructions, 0 direct callees
+82278298 1 console samples, 136 instructions, 11 direct callees
+82254068 1 console samples, 56 instructions, 4 direct callees
+827E8410 1 console samples, 48 instructions, 1 direct callees
+8229DD60 1 console samples, 206 instructions, 10 direct callees
+822977B8 1 console samples, 1988 instructions, 47 direct callees
+8225CF90 1 console samples, 162 instructions, 9 direct callees
+82275C40 1 console samples, 106 instructions, 3 direct callees
+821E1580 1 console samples, 178 instructions, 6 direct callees
+8225FBD8 1 console samples, 78 instructions, 1 direct callees
+82ADB618 1 console samples, 54 instructions, 4 direct callees
+82ACEB90 1 console samples, 66 instructions, 14 direct callees
+82AC0630 1 console samples, 44 instructions, 7 direct callees
+82AD0430 1 console samples, 58 instructions, 6 direct callees
+82703270 1 console samples, 68 instructions, 3 direct callees
+82279098 1 console samples, 54 instructions, 5 direct callees
+82496D70 1 console samples, 278 instructions, 6 direct callees
+8222C930 1 console samples, 66 instructions, 8 direct callees
+822BF208 1 console samples, 152 instructions, 6 direct callees
+829060E0 1 console samples, 68 instructions, 1 direct callees
+822E9F00 1 console samples, 84 instructions, 8 direct callees
+82269D10 1 console samples, 42 instructions, 2 direct callees
+822772D0 1 console samples, 70 instructions, 1 direct callees
+8225B3D8 1 console samples, 42 instructions, 2 direct callees
+82238BE8 1 console samples, 46 instructions, 5 direct callees
+82957D38 1 console samples, 144 instructions, 3 direct callees
+828DAC48 1 console samples, 442 instructions, 2 direct callees
+82237AB0 1 console samples, 50 instructions, 1 direct callees
+8229F408 1 console samples, 48 instructions, 4 direct callees
+82262948 1 console samples, 308 instructions, 7 direct callees
+822E23F0 1 console samples, 64 instructions, 3 direct callees
+824992C8 1 console samples, 68 instructions, 5 direct callees
+82605A58 1 console samples, 628 instructions, 24 direct callees
+82264058 1 console samples, 86 instructions, 5 direct callees
+82B132A8 1 console samples, 44 instructions, 1 direct callees
+82B1FD70 1 console samples, 70 instructions, 5 direct callees
+82ADA5B8 1 console samples, 46 instructions, 1 direct callees
+82AAE760 1 console samples, 1032 instructions, 16 direct callees
+82A5E320 1 console samples, 110 instructions, 8 direct callees
+82C79C88 1 console samples, 58 instructions, 3 direct callees

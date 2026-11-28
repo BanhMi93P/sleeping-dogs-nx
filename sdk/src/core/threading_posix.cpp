@@ -1029,6 +1029,9 @@ protected:
       REX_SYS_COUNT(rex::syscount::kSignalIdle, 1);
     }
   }
+  bool HasMultiWaiters() const {
+    return multi_count_.load(std::memory_order_seq_cst) != 0;
+  }
   std::condition_variable cond_;
   std::mutex mutex_;
   uint32_t cond_waiters_ =
@@ -1054,6 +1057,11 @@ public:
 
   bool Signal() override {
 #if defined(__SWITCH__)
+    if (manual_reset_ && __atomic_load_n(&signal_, __ATOMIC_SEQ_CST) &&
+        !HasMultiWaiters()) {
+      REX_SYS_COUNT(rex::syscount::kSignalIdle, 1);
+      return true;
+    }
     // sasrt-nx (2026-11-10; port 65, thread_event_address_wait): the blocked
     // threads sleep on address_'s word; an auto-reset Set that finds one
     // blocked releases it (a grant), a manual-reset Set every one blocked now.
@@ -1087,8 +1095,11 @@ public:
   }
 
   void Reset() {
+    if (!__atomic_load_n(&signal_, __ATOMIC_SEQ_CST)) {
+      return;
+    }
     auto lock = std::unique_lock<std::mutex>(mutex_);
-    signal_ = false;
+    __atomic_store_n(&signal_, false, __ATOMIC_RELEASE);
   }
 
 #if defined(__SWITCH__)

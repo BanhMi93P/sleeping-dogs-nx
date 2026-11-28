@@ -155,20 +155,21 @@ union PageEntry {
   uint64_t qword;
   struct {
     // Base address of the allocated region in 4k pages.
-    uint32_t base_address : 20;
+    uint64_t base_address : 20;
     // Total number of pages in the allocated region in 4k pages.
-    uint32_t region_page_count : 20;
+    uint64_t region_page_count : 20;
     // Protection bits specified during region allocation.
     // Composed of bits from MemoryProtectFlag.
-    uint32_t allocation_protect : 4;
+    uint64_t allocation_protect : 4;
     // Current protection bits as of the last Protect.
     // Composed of bits from MemoryProtectFlag.
-    uint32_t current_protect : 4;
+    uint64_t current_protect : 4;
     // Allocation state of the page as a MemoryAllocationFlag bit mask.
-    uint32_t state : 2;
-    uint32_t reserved : 14;
+    uint64_t state : 2;
+    uint64_t reserved : 14;
   };
 };
+static_assert(sizeof(PageEntry) == 8);
 
 // sasrt-nx (2026-11-20, sasrt_rt2_readable_memo): raised at the start and the end (base port 260) of every heap
 // operation that can take read access from a page (Decommit, Release, Protect, Reset, Restore, AllocFixed without

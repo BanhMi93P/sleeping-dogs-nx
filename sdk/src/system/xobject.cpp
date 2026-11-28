@@ -454,9 +454,25 @@ object_ref<XObject> XObject::GetNativeObject(KernelState* kernel_state, void* na
   // We identify this by setting wait_list_flink to a magic value. When set,
   // wait_list_blink will hold a handle to our object.
 
-  auto global_lock = AcquireGlobalSpin(rex::thread::global_critical_region::mutex());
-
   auto header = reinterpret_cast<X_DISPATCH_HEADER*>(native_ptr);
+  constexpr uint32_t kSigBe = rex::byte_swap(static_cast<uint32_t>(kXObjSignature));
+  if ((reinterpret_cast<uintptr_t>(header) & 3u) == 0u) {
+#if defined(__GNUC__) || defined(__clang__)
+    const uint32_t flink_be =
+        __atomic_load_n(reinterpret_cast<const uint32_t*>(&header->wait_list_flink),
+                        __ATOMIC_ACQUIRE);
+#else
+    const uint32_t flink_be =
+        std::atomic_ref<const uint32_t>(*reinterpret_cast<const uint32_t*>(&header->wait_list_flink))
+            .load(std::memory_order_acquire);
+#endif
+    if (flink_be == kSigBe) {
+      uint32_t handle = header->wait_list_blink;
+      return kernel_state->object_table()->LookupObject<XObject>(handle);
+    }
+  }
+
+  auto global_lock = AcquireGlobalSpin(rex::thread::global_critical_region::mutex());
 
   if (as_type == -1) {
     as_type = header->type;
