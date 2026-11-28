@@ -1,16 +1,18 @@
 # app
 
-The game layer and the renderer of the ultimate base. As checked in it builds Beautiful Katamari; a new port swaps the
-game layer (see the repository's README, "Starting a port from it", and
-[docs/porting-a-360-game-prompt.md](../docs/porting-a-360-game-prompt.md)).
+The game layer and the renderer of **Sleeping Dogs (`Sleeping_Dogs-nx`)**. Built on `renut_nx_ultimate_base`. You need
+your own legally obtained Xbox 360 copy of *Sleeping Dogs* (`default.xex`) plus Title Update 1 (`default.xexp`, version
+`0.0.1.12`) placed in `app/assets/` before building locally.
 
 | Path | What it is |
 | --- | --- |
-| `renut_manifest.toml` | The code generator's config for the game |
+| `renut_manifest.toml` | The code generator's config for Sleeping Dogs TU1 (`0.0.1.12`) |
 | `src/renut_engine/gpu` | Renut, reNut's Direct3D-level renderer, on plume's Vulkan (PC) and deko3d (Switch) back ends |
-| `src/cpu` | The machine copies' hooks and guard, the hand-written natives, the generated-code self-checks |
-| `src/katamari_*`, `katamari_switch*.toml` | Beautiful Katamari's own keys, fixes and settings (the parts a new port replaces) |
-| `thirdparty/reblue-XenosRecomp` | The Xenos shader translator (Renut's fork, with this base's changes) |
+| `src/cpu/hot` | Hand-written ARM64 NEON kernels (`banjo_hand_natives.h`) and localized hot-function lists (`hand.txt`, `localized.txt`, `localized_bulk.txt`) |
+| `src/sleeping_dogs_graphics.cpp` | Live graphics, shadow, FOV, draw distance & density hooks and `+` + `-` in-game settings rows |
+| `src/sd_startup_overlay.{h,cpp}` | Embedded 3-second `startup.png` splash and automatic `installer.jpg` Update/DLC STFS installer |
+| `sleeping_dogs_switch*.toml` | Built-in Switch defaults and released `Sleeping_Dogs-nx.toml` player settings |
+| `thirdparty/reblue-XenosRecomp` | The Xenos shader translator (Renut's fork, with `tex2Dbias` and Switch fixes) |
 | `thirdparty/plume` | plume, the render back ends |
 | `generated/` | The code generated from your own copy of the game (never committed) |
 
@@ -26,5 +28,4 @@ author's permission. reNut's own credits:
 - ValcomDrifty, for the reNut logo;
 - OlieGamerTV, for the information and documentation on Nuts & Bolts.
 
-reNut's questions go to its Discord: https://discord.gg/D5Bz2ZsHdY. For playing Nuts & Bolts itself (its PC
-releases, launchers and settings), see reNut's repository.
+reNut's questions go to its Discord: https://discord.gg/D5Bz2ZsHdY.

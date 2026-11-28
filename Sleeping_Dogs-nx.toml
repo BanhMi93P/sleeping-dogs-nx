@@ -1,0 +1,104 @@
+# Sleeping Dogs for Nintendo Switch: player configuration (Sleeping_Dogs-nx.toml).
+# Optimized Wave 5D manual-play configuration (native 720p, pooled render targets, Hi-Z native).
+
+# Fault-isolation profile: "default" (normal optimised run) or "safe" (disables aggressive CPU/GPU optimisations).
+profile = "default"
+
+# Samples per pixel for hardware MSAA: 1 (off, pixel-identical base + native FXAA 3.11), 2, or 4.
+msaa_level = 1
+banjo_renut_smaa = false
+
+# Frame rate cap: "Off" (uncapped), "30", "40", "45", or "60".
+frame_cap = "Off"
+
+# Vertical sync: false avoids 60 Hz 2-vblank (33.3 ms) quantization on Switch triple-buffered nvflinger.
+renut_vsync = false
+
+# Thread scheduling & synchronization tuning (Wave 5C/5D).
+switch_thread_priorities = "AK::EventManage=0x2F,Main XThread=0x39,main=0x39,XThread=0x39,HavokWorker=0x39"
+switch_thread_cores = "AK::EventManage=0x8,AK::BankManager=0x8,Main XThread=0x5,main=0x5,XThread=0x7,HavokWorker=0x7"
+switch_yield_backoff_exempt = "Main XThread,main,XThread,HavokWorker"
+kernel_critsec_spin = 2048
+global_lock_spin = 96
+thread_event_spin = 128
+banjo_late_input = false
+
+# Native 720p GPU reduction + pooled render targets (eliminates world-entry dkMemBlockCreate stutters).
+sasrt_dedicated_targets = false
+sd_shadow_cascades = 2
+sd_envmap_updates = false
+sd_env_shadow_scale = "0.67x"
+sd_char_shadow_scale = "0.67x"
+sd_ssao = false
+sd_sky_occlusion = false
+sd_planar_reflections = false
+sd_motion_blur = false
+
+# Console/player UI language: 1 = English.
+user_language = 1
+
+# Full game & DLC license mask (0xFFFFFFFF = all unlocked).
+license_mask = 4294967295
+
+# Enable DLC packages placed in dlc/.
+dlc_enabled = true
+
+# On-screen FPS counter (toggleable live in + / - menu).
+banjo_show_fps = true
+banjo_show_profiler = false
+
+# Log verbosity ("warn" recommended for play to avoid SD I/O stutters; "info" for diagnostics).
+log_level = "warn"
+log_file_writer = false
+
+# Diagnostic & GPU telemetry counters (keep false/0.0 when playing for maximum FPS).
+renut_gpu_profile = 0.0
+banjo_cpu_profiler = false
+switch_profile_stacks = false
+switch_perf_count_calls = false
+banjo_renut_diag_gpu_shaders = false
+sasrt_gpu_diag_profile_vs = false
+sasrt_deko3d_diag_barriers = false
+banjo_deko3d_log_misses = false
+
+# Face buttons by position (Xbox layout: bottom = A). false = by Switch letter (A<->B, X<->Y swapped).
+input_xbox_layout = false
+input_joycon_sideways = false
+input_joycon_sideways_stick = false
+input_menu_combo = "PLUS+MINUS"
+
+[input_p1]
+a = ""
+b = ""
+x = ""
+y = ""
+lb = ""
+rb = ""
+lt = ""
+rt = ""
+start = ""
+back = ""
+ls = ""
+rs = ""
+up = ""
+down = ""
+left = ""
+right = ""
+
+[input_p2]
+a = ""
+b = ""
+x = ""
+y = ""
+lb = ""
+rb = ""
+lt = ""
+rt = ""
+start = ""
+back = ""
+ls = ""
+rs = ""
+up = ""
+down = ""
+left = ""
+right = ""

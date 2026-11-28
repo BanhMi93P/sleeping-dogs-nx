@@ -81,6 +81,6 @@ components are listed in its `NOTICES.md`.
 
 ## Trademarks
 
-Beautiful Katamari is a trademark of Bandai Namco Entertainment; the icon (`tools/switch/icon/katamari_icon.jpg`,
-`app/icon/app.ico`) is its cover artwork, © Bandai Namco. Nintendo Switch is a trademark of Nintendo. Xbox 360 is a
-trademark of Microsoft. This project is not affiliated with or endorsed by any of them.
+Sleeping Dogs is a trademark of Square Enix Ltd.; the icons (`tools/switch/icon/sleeping_dogs_icon.jpg`,
+`app/icon.png`) are its cover artwork. Nintendo Switch is a trademark of Nintendo. Xbox 360 is a trademark of
+Microsoft. This project is not affiliated with or endorsed by any of them.

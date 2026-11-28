@@ -1,12 +1,15 @@
 # Game-derived content: never commit
 assets/
-app/assets/
+app/assets/*
+!app/assets/startup.png
+!app/assets/installer.jpg
 app/cache/
 app/generated/*
 !app/generated/rexglue.cmake
 app/out/
 out/
 *.xex
+*.xexp
 *.iso
 logs/
 # Build/temp
@@ -50,6 +53,17 @@ pgo/*
 *.stream
 # ...except the PGO profile of the released NRO (counts of which code ran, no game code or data)
 !pgo/*.gcda
-# 2026-11-11 (port 81): the in-place copies' form has a profile of its own (CMake BANJO_PGO_DIR_IN_PLACE), kept the same way
-pgo-inplace/*
-!pgo-inplace/*.gcda
+# Local workspace, shader caches & build artifacts (never commit)
+pgo-inplace/
+deko3d_glsl*.bin
+*.bin.idx
+dist/switch/Sleeping_Dogs-nx/*.nro
+.superpowers/
+.vscode/
+backup/
+game/
+input/
+output/
+scratch/
+temp/
+**/.gradle/

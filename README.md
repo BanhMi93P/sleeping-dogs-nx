@@ -1,157 +1,269 @@
-<h1 align=center>renut_nx_ultimate_base</h1>
+<div align=center>
 
-<p align=center>The Renut renderer for Nintendo Switch ports of Xbox 360 games, with every universal fix and optimisation of the ports so far in one place.</p>
+<img src="app/icon.png" alt="Sleeping Dogs" width="30%">
 
-Each Switch port of an Xbox 360 game here (Banjo-Kazooie: Nuts & Bolts, Kameo, Halo 3, Viva Piñata, Ridge Racer 6, Sonic &
-All-Stars Racing Transformed, Blur, Pac-Man CE DX, Bangai-O HD and the others) carries its own copy of
-[reNut](https://github.com/masterspike52/reNut)'s Direct3D-level renderer on deko3d, and each copy fixed things the others
-never met. This repository puts them together: [katamari-nx](https://github.com/ChanseyIsTheBest/katamari-nx) 1.0.1 with
-the universal fixes and optimisations of the other ports applied to it, port by port, each with its source, its tests and
-its switch. A new port starts from here instead of from one game's copy.
+</div>
+<h1 align=center>Sleeping Dogs — Nintendo Switch port</h1>
+
+A native Nintendo Switch port of the Xbox 360 version of **Sleeping Dogs** (2012, United Front Games / Square Enix),
+running **Title Update 1 (`0.0.1.12`)** with full DLC (`DLC.xml` + `DLC2.xml`) support.
+
+It's not an emulator. The PowerPC code of the game's `default.xex` patched with Title Update 1 (`default.xexp`, version
+`0.0.1.12`) is statically recompiled to C++ with [ReXGlue](https://github.com/rexglue/rexglue-sdk) and compiled natively
+for ARM64 on the Nintendo Switch, while Direct3D 9 / Xenos commands are rendered natively on the Switch's own graphics
+API, **deko3d**, via Renut's renderer (from [reNut](https://github.com/masterspike52/reNut), built on
+[renut_nx_ultimate_base](https://github.com/ChanseyIsTheBest/renut_nx_ultimate_base)).
 
 > [!NOTE]
-> As checked in, this builds **Beautiful Katamari**: the game layer (code generation manifest, hooks, keys, hand-written
-> functions) is katamari-nx's. The renderer, the shader translator, plume, the SDK and the tools are the shared part. You
-> need your own copy of a game to build anything; this repository holds no game files and no code generated from a game.
+> You need your own legally obtained copy of the Xbox 360 game (`Title ID: 53510811`, `Media ID: 6364795C`): the
+> extracted/unpacked disc files (`default.xex` and game data in `game/`) **plus Title Update 1** (`tu0000000c_00000000`,
+> version `0.0.1.12`) in `update/`. Xbox 360 DLC packages are **optional** and go in `dlc/`. This repository contains no
+> original game assets or copyrighted binaries.
 
-## What's in it
+---
 
-Every fix, with its source port and commit, the evidence for it, how it was tested here and its switch, is in
-[docs/ultimate-fixes.md](docs/ultimate-fixes.md); [docs/changelog.md](docs/changelog.md) has one line per port. In short:
+## How to install
+
+1. Download **`sleeping-dogs-nx-v1.0.0.zip`** from
+   [Releases](https://github.com/BanhMi93P/sleeping-dogs-nx/releases) and extract it to the root of your Switch SD card
+   (`sdmc:/`), creating `sdmc:/switch/Sleeping_Dogs-nx/`.
+2. Copy your unpacked Xbox 360 base game files (`default.xex`, `Data/`, `.big`/`.bix`/`.bik`/`.pck`, etc.) into
+   `sdmc:/switch/Sleeping_Dogs-nx/game/` (both `game/` and `game_root/` are supported).
+3. Copy Xbox 360 **Title Update 1 (`tu0000000c_00000000`)** into `sdmc:/switch/Sleeping_Dogs-nx/update/` (case-insensitive;
+   `Update/` also works).
+4. *(Optional)* Copy any Xbox 360 DLC STFS packages into `sdmc:/switch/Sleeping_Dogs-nx/dlc/`.
+
+Your `Sleeping_Dogs-nx` folder on the SD card should look like this:
+
+```text
+/switch/Sleeping_Dogs-nx/
+  Sleeping_Dogs-nx.nro
+  Sleeping_Dogs-nx.toml       (player & runtime configuration)
+  deko3d_glsl.bin             (19,423 pre-translated deko3d GLSL shaders)
+  deko3d_shaders.bin          (7,817 precompiled Maxwell DKSH shader variants)
+  deko3d_shaders.bin.idx      (BDKI index for deko3d_shaders.bin)
+  game/                       (unpacked files from your Xbox 360 disc; game_root/ also supported)
+    default.xex               (0.0.0.12)
+    ...
+  update/                     (drop Title Update tu0000000c_00000000 here before first launch)
+    tu0000000c_00000000
+  dlc/                        (optional: drop Xbox 360 DLC STFS packages here)
+```
+
+> [!IMPORTANT]
+> **39-bit Forwarder / Title Override Required:** Launch the game using **Title Override** (hold **R** while starting
+> any installed Switch game) or an NSP forwarder configured with a **39-bit address space** (e.g. made with
+> [Sphaira](https://github.com/NaGaa95/sphaira)). **Album applet mode does not provide enough memory and will fail to boot.**
+
+> [!TIP]
+> The release package ships with an offline shader cache covering **19,423** translated Xenos shaders (`deko3d_glsl.bin`)
+> and **7,817** precompiled Maxwell GPU DKSH variants (`deko3d_shaders.bin` + `deko3d_shaders.bin.idx`), reducing
+> first-run shader compilation stutter. Any additional shader variant compiled during gameplay is saved automatically to
+> `deko3d_shaders.bin` on the SD card.
+
+---
+
+## Title Update & Optional DLC (Automatic Installer)
+
+*Sleeping Dogs* requires **Title Update 1 (`0.0.1.12`)** (`tu0000000c_00000000`) both to match the recompiled executable
+and to enable `PATCH1.BIG` / `PATCH1.BIX` fixes and `DLC2.xml` expansion packs (*Nightmare in North Point*, *The Year
+of the Snake*, *The Zodiac Tournament*, *The Wheels of Fury*, etc.). All 26 Xbox 360 DLC packs are supported.
+
+1. Place `tu0000000c_00000000` inside `sdmc:/switch/Sleeping_Dogs-nx/update/` (or loose `.xexp`/`.big`/`.bix` files)
+   and any optional Xbox 360 DLC STFS files inside `sdmc:/switch/Sleeping_Dogs-nx/dlc/`.
+2. Launch `Sleeping_Dogs-nx.nro`:
+   - First, the embedded **`startup.png`** splash screen displays for **3 seconds**.
+   - If raw Update or DLC files are detected, the full-screen **`installer.jpg`** installer automatically appears with a
+     real-time **`%` progress bar** and per-file MB counter:
+     - Title Update (`default.xexp`, `PATCH1.BIG`, `PATCH1.BIX`) is extracted to `sdmc:/switch/Sleeping_Dogs-nx/renut/update/`.
+     - Each DLC package is extracted to `sdmc:/switch/Sleeping_Dogs-nx/renut/0000000000000000/53510811/00000002/` alongside
+       its `.header` metadata file under `Headers/00000002/`.
+   - Once each package finishes installing, the **raw source file in `update/` or `dlc/` is automatically deleted** to
+     free SD card space, and subsequent launches boot directly into the game after the 3-second splash.
+
+---
+
+## Verified File Sizes & Checksums
+
+Use the tables below to verify that your release files and Xbox 360 inputs match the tested build.
+
+### Release Distribution Files (`switch/Sleeping_Dogs-nx/`)
 
 <div align="center">
 
-| Area | What the base has | From |
-| --- | --- | --- |
-| Clipping, geometry, depth | the user clip enable at every command list, the game's clip plane for every vertex shader, both cull bits, vertex kill only when every vertex is killed; strip restarts, export-only shaders, finite vertex floats, missing inputs; the game's depth bias, compressed depth decompressed before a read, the EDRAM depth restore; `invariant gl_Position` so depth-equal passes cover the same pixels | rr6-nx, kameo-nx, vivapinata-nx, keflings-nx, halo3-nx, sasrt-nx, dishonored-nx |
-| Textures, targets, resolves | the fetch constant over SetTexture's pointer, fetch signs, exponents and integer formats, volumes, DXT3A; Kameo's hand-overs, gamma targets, 16-bit fixed targets, one EDRAM view through another, resolves that keep their target, occlusion queries; the 7e3 clamp; zero-level textures watched until their data comes | rr6-nx, kameo-nx, halo3-nx, sasrt-nx, vivapinata-nx, blur-nx, dishonored-nx |
-| Command buffers, memexport | replays inheriting the running device, recorded shader binds, memexport in place, tiles run once for every predicated tile | halo3-nx, sasrt-nx, vivapinata-nx |
-| Shader translator and passes | each fetch's own filters and LOD bias, the cube op, tessellation, indexed literals, raw vertex fetch; the fetch spec, plain fetches, the shader rounds (GPU items with in-run A/B targets), early alpha kill, the vertex fetch types | vivapinata-nx, kameo-nx, sasrt-nx, banjo-nx, feedingfrenzy-nx, dishonored-nx |
-| Renderer speed | small captures, the stream cache, NEON delta masks, the texture memo, specialised pipelines, resolves skipped or copied, the render queue as a lock-free ring, dynamic resolution, SMAA | bangaio-nx, kameo-nx, sasrt-nx, vivapinata-nx, sa2-nx, dishonored-nx |
-| Generated code and machine copies | the post-codegen passes (flush-mode flow, single floats, vector forms, dcbz as DC ZVA, stack forwarding); machine copies of hot functions in place, with whole-program register liveness and a guard that compares them with the original | banjo-nx, sa2-nx, sasrt-nx, blur-nx, katamari-nx |
-| Memory, threads, audio, SDK | a memory governor, guest thread stacks pooled (8 MB each), the SDK in the Switch's LTO and PGO, event waits on an address, lock-free XMA kicks (off), the XMA frame cache, rumble, guest sign-in for players 2-4, the time asleep not reaching the game, multi-disc games, LZ4-packed game files | sasrt-nx, blur-nx, feedingfrenzy2-nx, mk9-nx, ds3-nx, LostOdysseyRecomp |
+| File | Size | SHA-256 | MD5 |
+| --- | --- | --- | --- |
+| `sleeping-dogs-nx-v1.0.0.zip` | `90,290,170 B` (`86.11 MiB`) | `6598ed4845ad2aed965a3b45dad6c109cc245549a18dd8b346552b1642edda18` | `8ec4ce10a55827efcd2cc058ba458596` |
+| `Sleeping_Dogs-nx.nro` | `99,356,800 B` (`94.75 MiB`) | `c5b81ce27112cdef1f82bf05fb21260c9f87b9084c8fa0bf036407054426592c` | `09f0fb3031c1d5b89346e2a1d5484866` |
+| `Sleeping_Dogs-nx.toml` | `2,774 B` | `a6a86f514ad4d26043e03b17cbce0729474cfde727561a9d1ba3abb3e2456887` | `3be8222681970f9efd0bf48843c30220` |
+| `deko3d_glsl.bin` | `35,399,912 B` (`33.76 MiB`) | `6984a341c93ecab1f4568569a93b945368e00c398e663007a0c70df1efbc7b25` | `ef16e7d1a849759f98f231a46219a554` |
+| `deko3d_shaders.bin` | `38,737,540 B` (`36.94 MiB`) | `8d7a988f4e7b4cc0fe722d8d6469c1cb2c6367ef96ac26692bbf461bce7642c9` | `243ee826bf58acfce77eba2a8c9ad2a3` |
+| `deko3d_shaders.bin.idx` | `125,152 B` (`0.12 MiB`) | `23a9e35f33ba22480c871f13d05b0b4bc04cec6cfe156a0d1c4510c76dfe2ebe` | `7c363641e32e4e016fa7a3ca6d3e93d2` |
 
 </div>
 
-Each fix keeps its source port's switch name. Nearly all are on by default; [docs/off-by-default.md](docs/off-by-default.md)
-lists the ones that are not and why (a fix one game needs that breaks another's picture, a faster form that is not exact,
-a speed-up the console measured as slower, a trial). Any of them can be set from a game's toml.
+### Tested Base Executable (`game/`) & Required Title Update (`update/`)
 
-## Defaults a new port settles
+<div align="center">
 
-- **SMAA is on** (`banjo_renut_smaa`) but runs only right after the draw whose pixel shader is listed in
-  `banjo_renut_smaa_after_ps`: until a game lists its own final composite (the last full-screen draw before the HUD), the
-  10 s log line says "SMAA ... 0 frames". `banjo_renut_diag_draw_log_s` logs a frame's draws to find it.
-- **MSAA is off** (`msaa_level` 1). A game's own sample count changes its picture: the port's decision.
-- **The keys of off-by-default.md section 1** fix one game's picture and break another's: a game turns one on only after
-  its own comparison shows the same fault.
-- **The machine copies' register liveness** relies on the 360 calling convention: check it on the game with
-  `tools/cc_entry_census.py` and `tools/cc_exit_census.py` ([docs/building.md](docs/building.md)).
-- **Guest thread stacks are 8 MB** (`switch_guest_stack_mb`); a game with deep recursion sets 16.
-- **Translator and pass changes** take effect when the game's shader package is made again; before a console
-  measurement, build its DKSH cache (`tools/deko3d_variant_cache.py`) so a first run does not compile while it draws.
+| File | Version / ID | Size | SHA-256 | MD5 |
+| --- | --- | --- | --- | --- |
+| `game/default.xex` | Base `0.0.0.12` (`53510811` / `6364795C`) | `16,691,200 B` (`15.92 MiB`) | `6fff15e8a7832cc4843bc8e3088af6c7662642283a2b41632ae608cb65978deb` | `3c5626daaf1ec2ce41234eda203aa891` |
+| `update/tu0000000c_00000000` | Title Update 1 `0.0.1.12` (`53510811` / `6364795C`) | `17,059,840 B` (`16.27 MiB`) | `9473cf7a7fe04000fb5f4e17ccbb73f8a1c34575aef3fb0f1051311873c87889` | `df98376753e8f50e319afd82cc89381d` |
 
-## State
+</div>
 
-> [!WARNING]
-> **The base itself (Beautiful Katamari) has not run on a real console.** Ridge Racer 6 has, on the base
-> (2026-11-08: [docs/ultimate-fixes.md](docs/ultimate-fixes.md), "Ridge Racer 6 on the console"), and most later
-> ports carry their source port's console measurements.
+<details>
+<summary><b>Tested Optional DLC (<code>dlc/</code>) Packages — All 26 Packs</b></summary>
 
-- Every port builds for the Switch (the everyday NRO, a guard NRO and an LTO + PGO NRO) and for the PC.
-- Each was tested here with Beautiful Katamari: the PC verify (the CPU verify and the guard on every machine copy:
-  0 differences), Ryujinx runs, the shader difftests for the shader passes, as its row in ultimate-fixes.md says. Menus,
-  the hub and a new game through to the practice room run with no errors logged, and the Switch build's picture matches
-  the PC's.
-- Katamari does not record command buffers, use memexport, draw 7e3 targets or bind textures by fetch constant alone, so
-  the fixes for those are only build-tested here; their source ports tested them.
-- The PGO profile in `pgo/` is katamari-nx 1.0.0's (the hooked form, no SDK counts); `pgo-inplace/` (the in-place copies'
-  profile) is empty: a port trains its own.
+<div align="center">
 
-## Starting a port from it
+| File Name | Content Name | Size | SHA-256 | MD5 |
+| --- | --- | --- | --- | --- |
+| `dlc/1154900CB3705606E799F0DE3EC4D0BB554FF1A553` | The Movie Masters Pack | `246,935,552 B` (`235.50 MiB`) | `caa84d38218d7459d95c54313bb0cfe780ee2a77764f547a62f2a2d97a4ddc4f` | `769a4a8ebaed5fcfe0fa6ffe6ce698ec` |
+| `dlc/1EDD7716FD4A59BD8B498BD6E7A62C1FDE2DA77A53` | The High Roller Pack | `26,603,520 B` (`25.37 MiB`) | `a732282cde1e876a5814b078894ad4c4259b8e6156564017e14a8c64de794524` | `24bf639fdf5400022fbc8d2b332d0dcc` |
+| `dlc/23830BB112107B95E8129F8960E63B887866E72253` | The Law Enforcer Pack | `266,440,704 B` (`254.10 MiB`) | `308cf9994926de5a4a5ab52cd8b4e93f8d63b875d47131552929cc8f50eba947` | `48144167daf70cf874417b1590d67b64` |
+| `dlc/3BAB526938AFAB95C642A14A603E594D5925E5BA53` | Retro Triad Pack | `34,521,088 B` (`32.92 MiB`) | `410643b128b07fd6a83f7b0ccc50164f0834b3e4b34fe025cb63b9c9d7c293f7` | `1ea5e155210162d2f4a51820d7dace85` |
+| `dlc/3CF1B528DF54960E98A486D6F82CDD971D06A44453` | The Tactical Soldier Pack | `113,614,848 B` (`108.35 MiB`) | `576ae622b096dcf46c8dcfdc6d0ac895bf6331536eed2275a335f1fc63b6bb2b` | `8a935caa039ed70e63204bcd99b99622` |
+| `dlc/500323E88DBDF1B7948F3B97FA0657B3622FF87553` | Top Dog Gold Pack | `26,603,520 B` (`25.37 MiB`) | `65615c7b5645e536e70713fe1d715278b19b59e26d1a53025f7d1205b39bcd30` | `1729e46e6edba15abcc25572b164471b` |
+| `dlc/533B1EF8EF4FCEF4802B854929A935FE6922C0B453` | The Dragon Master Pack | `118,190,080 B` (`112.71 MiB`) | `e73d47031823439ddb76b3a752c678ba58770259f315ba4991c72e29ae92264a` | `4452aa71376245fcbb8c42e996e6ab82` |
+| `dlc/6087B59DCC44035A6442D2BAE8B88D6F148A35D353` | Square Enix Character Pack | `817,577,984 B` (`779.70 MiB`) | `42f12dda20ff7107c4620a058482e9c22eb6644efdf4f32603ab5a195aa9aab9` | `36b1b9eead4414405f3be33ae32fd820` |
+| `dlc/654CBB633755931D0A7C5B56D95340595249056553` | Gangland Style Pack | `704,663,552 B` (`672.02 MiB`) | `8efa5d58de7a806b295a917181199de19aa2d0d368ccd1603975cbb4f1845b97` | `61d6fc10c6d99f3d936749b68902f01a` |
+| `dlc/79D92A40B281C7E4621EB0F7DB796F71A1E8563F53` | Nightmare In North Point Pack | `815,427,584 B` (`777.65 MiB`) | `cdd0956d706c59d03335cadf2bbaa8a2eba81557531f27e0ed27d56a12a193c9` | `baf0db85fdd00a23b678f9c44fa1c55d` |
+| `dlc/86568734A80D3ED3E32DB9C2D2539E0123F24BD053` | The Community Gift Pack | `113,614,848 B` (`108.35 MiB`) | `06f7b91e24d02955a20c3bef4628cd5d7f2da0d017dd74d46c6c5bde00e4607e` | `def17e4e0b5e63e65495f12b308a1318` |
+| `dlc/91BBD5641EA37BDC52F99BF069621D9ABB8A810153` | Top Dog Silver Pack | `26,603,520 B` (`25.37 MiB`) | `0c8ec495f00bb4bc1178d693669e9d3d953f46c4c4e21954fd52f6bc7669a5a9` | `33ddecdcbb9c8cdba9e50e6b514899de` |
+| `dlc/95F0672F27631FC9A5526D0D1DE7BCE8A425898753` | Sleeping Dogs Martial Arts Pack | `57,344 B` (`0.05 MiB`) | `d7dfbbd8f5a1ff1984c4cd365876418507fa4a1e2753bfff171d2bcd89eb92e2` | `e2bdb0d0ffec7b839a4fc8168294cca3` |
+| `dlc/96C7716F7DF59670A798BF29B6D6745798EA820053` | The Drunken Fist Pack | `115,183,616 B` (`109.85 MiB`) | `3fa14eb69f3699e46aa67fec7baffca871a432140331cc83d8820b3f896ae0dc` | `fabcd2987260ba117638ff9234575fd3` |
+| `dlc/A582863C6FBDBA8ED48B63937CF3411AE76CCB8153` | The Red Envelope Pack | `76,673,024 B` (`73.12 MiB`) | `6ad885d3f6012f64fc77ce7f5da96ed12bd9341e78c43b22842ab99658c7de18` | `695b325fbfbb8ace40af0d3876352812` |
+| `dlc/AB1F099BA652094BE5622BF429E9E3A1F4EA93F553` | The Ghost Pig Pack | `604,135,424 B` (`576.15 MiB`) | `41e35b78f72090080567065f88f7d90edacea5a2218dc44576fda677b320e121` | `dc7a7f6b24e2c74e9ce3712bff20cdcc` |
+| `dlc/B5804A0638B43C0B932C46C1004887B2709D421053` | The Year of the Snake | `1,844,183,040 B` (`1758.75 MiB`) | `1374c4b916118b36a5ea9934130ea0bce68991cffe29792866513e4ef708b336` | `c5e602ed0146f88a5b8dc9140478bbfd` |
+| `dlc/B61CBC4530BE7DAC88B7B49CB70E794DB4556E1953` | The Street Racer Pack | `113,614,848 B` (`108.35 MiB`) | `568bb15f6fd7e78e00bd8c8f1c90555220fc0cb24b183f51e83fff198fa01825` | `b291d38ec355c99fcd2857129f22f07a` |
+| `dlc/BAF7A7B39D08D062439783FAEDB04594A31B58D453` | The Zodiac Tournament Pack | `1,409,679,360 B` (`1344.38 MiB`) | `3a8396bb322d8c74709eaea37dec60a9a00de71b0b43fdac6f9cbdc61fd83e40` | `823cfef9a5bd36382fb74de16b46cbf5` |
+| `dlc/C99AF95A0FDE80896C496AD127F775629815BE9053` | Top Dog Diamond Pack - TEAMOZiE | `61,440 B` (`0.06 MiB`) | `48a3f9b63298f432e8f316fd5a738f385151ba7baecf89ca36f994c4ddf69623` | `647353088e7c75e72d57202ee6f2bca4` |
+| `dlc/D5C0766CAB7353EC0D5C228A510E855577C13FBE53` | Sleeping Dogs GSP Pre-Order Pack | `57,344 B` (`0.05 MiB`) | `159ebb308ecdda5c467841fb70d8ee93cb57d6e77cbd16eeeaf32a390a28045d` | `4f5ac6683b37dd636ef9becdd374636f` |
+| `dlc/DFE0C028C2C09F9E896DC8E4452697EACE0631F653` | The Monkey King Pack | `262,402,048 B` (`250.25 MiB`) | `3cfda8edb8e9a5cd79e87c19fff364df8361dd895f22d70650d526bc965198e9` | `46217cb948fd2c6f71bf5de36a5ca54a` |
+| `dlc/E053721AEA649E37B7CF8C444F087EE1C94DE8E253` | The SWAT Pack | `115,183,616 B` (`109.85 MiB`) | `318da854854caf9051342c32b900a0be111c0363ded6cbda70ee8912426af517` | `cc10fd02c1c925fa2e141c44a3f2543a` |
+| `dlc/EB6938CE155CB364C922265335D33EBB74267BD953` | Sleeping Dogs Police Protection Pack | `57,344 B` (`0.05 MiB`) | `cdd6a96befe2138b5e299c05a2092b7bc136bea57e825d2fad905a3f8a095438` | `0301c988ce12cfdc16488f25967351cc` |
+| `dlc/F0A7D3FC3FBD4905111D7EE9D28F93E47A7DCDEC53` | The Screen Legends Pack | `115,183,616 B` (`109.85 MiB`) | `5c52ba741dee89439580a4aa2ae3ad4343c5d74ac7d664f41b29e85923e12a5d` | `fd3a8727e4ea1a759dab1ab50cdfe28e` |
+| `dlc/F2A38609179D32305607F3DA38BE16D3405B617D53` | The Wheels of Fury Pack | `1,564,176,384 B` (`1491.71 MiB`) | `7f142948b6c0813c3599c7bbe8ef7e4b3ce0a25b7075481ae6073b1c4bb7e5dc` | `eee3bc8b9c88af9ded7414b7a7e35246` |
 
-[docs/porting-a-360-game-prompt.md](docs/porting-a-360-game-prompt.md) is the whole order of work, as a prompt for a
-coding-agent session. In short:
+</div>
 
-1. Swap the game layer: `app/renut_manifest.toml` (the code generation config), the game's keys and fixes
-   (`app/src/katamari_*`, `app/src/cpu/hot`), its tomls (`app/katamari_switch*.toml`, `tools/make_katamari_tomls.py`,
-   `dist/switch/katamari-nx`) and its icon.
-2. Bind the D3D hooks to your game's own functions. They are bound to Katamari's addresses (XDK 2.0.5632); a game on
-   another XDK needs its own device layout ([docs/xdk-notes.md](docs/xdk-notes.md) has what ports at XDK 2.0.11164 met).
-   Some hook bodies wait for a game's own function ([docs/ultimate-fixes.md](docs/ultimate-fixes.md), "Needs the game's
-   own function address").
-3. Build as [docs/building.md](docs/building.md) describes: the PC build first (it runs the code generator and the
-   post-codegen steps, and builds the shader translator), then the shaders, then the NRO; then the tests.
-4. Settle the defaults above, then make its web installer from
-   [renut_nx_ultimate_installer](https://github.com/ChanseyIsTheBest/renut_nx_ultimate_installer).
+</details>
+
+---
+
+## Controls
+
+By default (`input_xbox_layout = false`), face buttons match printed Nintendo Switch letters (**A↔B**, **X↔Y**). Setting `input_xbox_layout = true` in `Sleeping_Dogs-nx.toml` switches back to Xbox 360 positional mapping:
+
+<div align="center">
+
+| Switch Physical Button | Xbox 360 (`input_xbox_layout = false`, Default) | Xbox 360 (`input_xbox_layout = true`) |
+| --- | --- | --- |
+| **A** (right) | **A** | **B** |
+| **B** (bottom) | **B** | **A** |
+| **X** (top) | **X** | **Y** |
+| **Y** (left) | **Y** | **X** |
+| **R / L** | **RB / LB** | **RB / LB** |
+| **ZR / ZL** | **RT / LT** | **RT / LT** |
+| **+** / **−** | **Start** / **Back** | **Start** / **Back** |
+| **+ and − together** | Open / Close In-Game Settings Menu | Open / Close In-Game Settings Menu |
+
+</div>
+
+---
+
+## In-Game Settings Menu
+
+Press **`+` and `−` together** at any time during gameplay (or use touch navigation) to open the **Settings Menu**. Game input is automatically paused while the menu is open, and any changes you make are saved back to `Sleeping_Dogs-nx.toml`.
+
+- **Navigation:** `D-Pad / Left Stick` = Select option, `Left / Right` or `A / B` = Change value, `L / R` = Switch tabs (`Settings`, `Achievements`, `P1–P4 Controls`), `+` = Save & Close.
+- **Available In-Game Options:**
+  - **Display & Scaling:** `Handheld Resolution` / `Docked Resolution` (`480p`–`720p`), `Dynamic Resolution`, `MSAA`, `SMAA`, `Framerate Cap` (`Off`, `30`, `40`, `45`, `60`), `Show FPS` (`banjo_show_fps`).
+  - **Shadow & Camera Controls:** `Env Shadow Resolution` (`0.5x`–`1.33x`), `Char/NPC Shadow Resolution` (`0.5x`–`1.33x`), `Shadow Cascades` (`Off` / `1` / `2` / `3`), `Shadow Distance` (`25%`–`150%`), `Field of View Offset` (`-15` to `+30 deg`), `Draw Distance` (`35%`–`150%`).
+  - **World & Post-FX:** `Pedestrian Density` (`0%`–`125%`), `Traffic Density` (`0%`–`100%`), `SSAO`, `Sky Occlusion`, `Planar Reflections`, `Realtime EnvMap Updates`, `Light Shafts`, `Motion Blur`, `Depth of Field`, `Built-in FXAA`, `Hardware sRGB`, `Anisotropy Cap`, `Handheld GPU Boost`.
+
+<details>
+<summary><b>Default Release Settings in <code>Sleeping_Dogs-nx.toml</code></b></summary>
+
+| Setting | Release Default | Description |
+| --- | --- | --- |
+| `banjo_renut_render_height_handheld` / `docked` | `720` (built-in) | Native 720p internal rendering |
+| `renut_vsync` / `frame_cap` | `false` / `"Off"` | Avoids 60 Hz 2-vblank (`33.3 ms`) quantization on Switch `nvflinger` |
+| `sd_shadow_cascades` | `2` | Directional sun shadow cascades (live adjustable up to `3`) |
+| `sd_env_shadow_scale` / `sd_char_shadow_scale` | `"0.67x"` | Balanced shadow map resolution (adjustable to `"1.0x"` stock) |
+| `sd_ssao` / `sd_sky_occlusion` / `sd_planar_reflections` | `false` | Heavy Switch GPU passes tuned off by default (toggleable live) |
+| `sd_envmap_updates` / `sd_motion_blur` | `false` | Dynamic cubemap updates & motion blur off for higher FPS |
+| `sasrt_dedicated_targets` | `false` | Pooled render targets (eliminates world-entry `dkMemBlockCreate` stutters) |
+| `dlc_enabled` | `true` | Enables installed DLC packages (`DLC.xml` + `DLC2.xml`) |
+| `input_xbox_layout` | `false` | Printed Nintendo Switch button labels (`A↔B, X↔Y`) |
+| `banjo_show_fps` | `true` | Lightweight corner FPS & CPU/GPU frame time display (toggleable in `+` + `−`) |
+| `log_level` / `log_file_writer` | `"warn"` / `false` | Minimal release logging to prevent SD card I/O hitches |
+
+</details>
+
+---
+
+## Performance & Overclocking
+
+- **Native 720p Tuned Preset (Default):** Reaches **~30–33 FPS** in Hong Kong open-world play on Switch (`Wave 5D` pooled render targets, native ARM64 NEON skinning/fog/Hi-Z culling & rasterizer, and dual-core worker scheduling).
+- **Further FPS Tuning:** Lower `Draw Distance`, `Pedestrian Density`, `Traffic Density`, `Light Shafts`, `Depth of Field`, or switch shadows to `0.5x` / `1 cascade` live from the **`+` + `−`** menu.
+- **Overclocking:** Light CPU/GPU/RAM tuning via `sys-clk` or `Horizon OC` improves frame pacing in dense driving scenes.
+
+> [!CAUTION]
+> Overclocking pushes the console beyond stock specifications and you do so at your own risk. Monitor temperatures and keep backups before changing system clocks.
+
+Community guides:
+- **[How to get 60 FPS](https://rentry.org/howtoget60fps)**: tools and setup (`Horizon OC`, `Ultrahand`, `Status Monitor`).
+- **[Mariko guide](https://rentry.co/mariko)**: Switch V2, Lite, and OLED.
+- **[Erista guide](https://rentry.co/erista)**: original 2017 Switch.
+
+---
+
+## How it works
+
+- **Static recompilation, not emulation.** [ReXGlue](https://github.com/rexglue/rexglue-sdk) translates PowerPC functions from `default.xex` + TU1 `default.xexp` (`0.0.1.12`) to C++, compiled to AArch64 with LTO, **326** localized in-place hot copies (`app/src/cpu/hot/localized_bulk.txt`), and **11** hand-written ARM64 NEON kernels (`app/src/cpu/hot/banjo_hand_natives.h`): `XDK memcpy/memset/exp`, 3D atmospheric fog LUT (`sub_82700BE0`), Hi-Z software rasterizer (`sub_82870D58`), frustum & Hi-Z culler (`sub_8233EB80`), tile culler (`sub_82704B70`), and 3 vertex skinning variants (`sub_826F72A0`, `sub_826F7B88`, `sub_82335880`).
+- **Native deko3d Xenos renderer.** Xbox 360 D3D9 command streams run natively on the Switch Maxwell GPU via Renut's renderer and [plume](https://github.com/renderbag/plume)'s deko3d backend, featuring `RG11B10` EDRAM HDR, EDRAM depth restore & multi-mip resolves, shadow depth-strip handover, `tex2Dbias` LOD fixes, pooled render targets (`sasrt_dedicated_targets = false`), and GPU/CPU skinning VB coherency tracking.
+- **Precompiled shader cache.** **19,423** translated GLSL shaders (`deko3d_glsl.bin`) and **7,817** precompiled Maxwell DKSH binaries (`deko3d_shaders.bin` + `.idx`) prevent gameplay shader-compilation hitches.
+- **Built-in Switch UX.** 3-second embedded startup splash (`startup.png`), automatic raw STFS Title Update (`tu0000000c_00000000`) & 26-DLC installer (`installer.jpg`, `sd_startup_overlay.cpp`) with automatic raw-file cleanup, UTF-8 NACP metadata, printed Switch A/B/X/Y mapping, and live `+` + `−` settings menu (`sleeping_dogs_graphics.cpp`).
+
+---
 
 ## Build
 
-Windows, LLVM clang and the VS Build Tools for the PC build; devkitA64, libnx and deko3d from
-[devkitPro](https://devkitpro.org) for the Switch; Python; and your own copy of the game. The whole process is in
-[docs/building.md](docs/building.md).
+Requires Windows, LLVM/Clang and Visual Studio Build Tools for host tooling (`rexglue.exe`); devkitA64, libnx, and deko3d from [devkitPro](https://devkitpro.org) for the Switch target; Python 3; and your own legally dumped Xbox 360 copy of *Sleeping Dogs* plus Title Update 1 (`default.xex` + `default.xexp`).
 
 <div align="center">
 
 | Folder | Contents |
 | --- | --- |
-| `app/` | The game layer and the renderer (`app/src/renut_engine/gpu`), the shader translator (`app/thirdparty/reblue-XenosRecomp`), plume, the CMake project ([app/README.md](app/README.md)) |
-| `sdk/` | ReXGlue SDK with the Horizon layer and the code generator changes |
-| `tools/` | Code generation steps, build and test scripts, shader tools, the difftests (`tools/difftest`) |
-| `pgo/` | katamari-nx's PGO profile (counts of which code ran, no game code or data) |
-| `dist/` | The settings of the test builds |
-| `docs/` | The documentation (below; [docs/README.md](docs/README.md) is its index) |
-| `shaders/` | masseffect-nx's old shader tools, not used by Renut's build ([shaders/README.md](shaders/README.md)) |
+| `app/` | Game layer (`sleeping_dogs_graphics.cpp`, `sd_startup_overlay.cpp`), ARM64 NEON natives (`app/src/cpu/hot`), Renut deko3d renderer (`app/src/renut_engine/gpu`), CMake project |
+| `sdk/` | ReXGlue SDK with Nintendo Switch Horizon OS layer, XMA audio decoder, XEX patch loader, STFS/VFS layer, and ImGui PNG/JPEG UI support |
+| `tools/` | Post-codegen optimization scripts, shader GLSL/DKSH extraction & variant cache builders |
+| `dist/` | Default Switch runtime configuration (`dist/switch/Sleeping_Dogs-nx/Sleeping_Dogs-nx.toml`) |
+| `docs/` | Technical documentation and porting guides |
 
 </div>
 
-## Documentation
-
-| Page | What it is |
-| --- | --- |
-| [docs/README.md](docs/README.md) | The index: where to start for each task, and what each page is |
-| [docs/building.md](docs/building.md) | Building, code generation, the shaders, the Switch builds, PGO, the installer, tests |
-| [docs/porting-a-360-game-prompt.md](docs/porting-a-360-game-prompt.md) | Starting a new port from the base: the order of work and the rules |
-| [docs/ultimate-fixes.md](docs/ultimate-fixes.md) | Every fix the base took, with its source, evidence, tests and switch |
-| [docs/changelog.md](docs/changelog.md) | One line per port |
-| [docs/off-by-default.md](docs/off-by-default.md) | The switches that are off by default, and why |
-| [docs/optimising-functions.md](docs/optimising-functions.md) | The hot-function method: machine copies and hand-written natives (Katamari's numbers) |
-| [docs/hand-and-machine-optimising-guide.md](docs/hand-and-machine-optimising-guide.md) | sasrt-nx's guide to the same, with its later tools |
-| [docs/sasrt-batch-cc2.md](docs/sasrt-batch-cc2.md) | The machine copies' register liveness and stack forwarding, and the calling-convention traps |
-| [docs/xdk-notes.md](docs/xdk-notes.md) | What ports at later XDKs met |
-| [docs/katamari-notes.md](docs/katamari-notes.md), [docs/codegen-crash-fixes.md](docs/codegen-crash-fixes.md) | katamari-nx's notes and crash fixes: the worked example |
-| [renut-nx's docs](https://github.com/ChanseyIsTheBest/renut-nx/tree/master/docs) | The method docs the base was built on: the renderer guide, the enhancements reference, deko3d, PGO and LTO |
+---
 
 ## Credits
 
-- **ChanseyIsTheBest** — the ports and this base.
-- **[Tom Clay](https://github.com/rexglue/rexglue-sdk)** — the ReXGlue SDK, built on the work of the
-  **[Xenia](https://xenia.jp)** team.
-- **reNut and [masterspike52](https://github.com/masterspike52/reNut)** — reNut's Direct3D-level renderer (reused with its
-  author's permission); reNut's own contributors are credited in [app/README.md](app/README.md).
-- **[StevensND](https://github.com/StevensND/nfsmw-nx)** — nfsmw-nx: the Switch layer of the SDK and much of the method.
-- **[nebadasSwifty](https://github.com/nebadasSwifty/masseffect-nx)** — masseffect-nx.
-- **[hedge-dev](https://github.com/hedge-dev/XenosRecomp)** — XenosRecomp, the Xenos shader translator.
-- **[plume](https://github.com/renderbag/plume)** (from UnleashedRecomp), **[deko3d](https://github.com/devkitPro/deko3d)**
-  and **[uam](https://github.com/devkitPro/uam)** by fincs, with SwitchWakerHD's uam patches.
+- **United Front Games and Square Enix** — creators of *Sleeping Dogs* (2012). This is an unofficial, fan-made port with no affiliation.
+- **[BanhMi93P](https://github.com/BanhMi93P)** — Sleeping Dogs Nintendo Switch port (`Sleeping_Dogs-nx`), TU1 (`0.0.1.12`) & 26-DLC support, ARM64 NEON fog LUT/skinning/Hi-Z kernels, Deko3D renderer & shadow optimizations, startup splash & automatic Update/DLC installer.
+- **[ChanseyIsTheBest](https://github.com/ChanseyIsTheBest/renut_nx_ultimate_base)** — `renut_nx_ultimate_base` and sibling Xbox 360 Switch ports.
+- **[Tom Clay](https://github.com/rexglue/rexglue-sdk)** — the ReXGlue SDK, built on **[Xenia](https://xenia.jp)**.
+- **[masterspike52](https://github.com/masterspike52/reNut)** — reNut's Direct3D-level renderer.
+- **[StevensND](https://github.com/StevensND/nfsmw-nx)** — `nfsmw-nx` Switch SDK layer & Switch perf tooling.
+- **[hedge-dev](https://github.com/hedge-dev/XenosRecomp)** — XenosRecomp; **[renderbag](https://github.com/renderbag/plume)** — plume; **[fincs](https://github.com/devkitPro/deko3d)** — deko3d and [uam](https://github.com/devkitPro/uam).
 - **[devkitPro](https://devkitpro.org) and [switchbrew](https://github.com/switchbrew/libnx)** — devkitA64 and libnx.
-- **[KhronosGroup](https://github.com/KhronosGroup/SPIRV-Cross)** — SPIRV-Cross.
-- The ports whose fixes are here: [renut-nx](https://github.com/ChanseyIsTheBest/renut-nx),
-  [katamari-nx](https://github.com/ChanseyIsTheBest/katamari-nx), [kameo-nx](https://github.com/ChanseyIsTheBest/kameo-nx),
-  [bangaio-nx](https://github.com/ChanseyIsTheBest/bangaio-nx), [pacman-nx](https://github.com/ChanseyIsTheBest/pacman-nx),
-  [keflings-nx](https://github.com/ChanseyIsTheBest/keflings-nx), [sa2-nx](https://github.com/ChanseyIsTheBest/sa2-nx),
-  [futari-nx](https://github.com/ChanseyIsTheBest/futari-nx),
-  [feedingfrenzy-nx](https://github.com/ChanseyIsTheBest/feedingfrenzy-nx), the Halo 3, Viva Piñata, Ridge Racer 6, Sonic &
-  All-Stars Racing Transformed, Blur and Feeding Frenzy 2 ports, [dishonored-nx](https://github.com/cznn999/dishonored-nx)
-  (cznn999), mk9-nx (Thorhax), ds3-nx (VasilkovND) and LostOdysseyRecomp.
-- The other libraries listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- Additional third-party libraries listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+---
 
 ## Legal
 
-No affiliation with Microsoft, Nintendo or any game's publisher. This repository contains no game files and no code
-generated from a game. Users must provide their own legally obtained copy, and everything made from it (`app/generated/`,
-the shaders) is made on their own computer. Running homebrew requires custom firmware, which violates Nintendo's ToS and can
-get a console banned — your call.
+No affiliation with Square Enix, United Front Games, Microsoft, or Nintendo. "Sleeping Dogs" is a trademark of Square Enix Ltd. This repository contains no assets or program code from the original game. Users must provide their own legally obtained copy of the Xbox 360 game and Title Update 1. Running homebrew requires custom firmware — proceed at your own risk.
 
-Source code is provided under the GPL-3.0 License (see [LICENSE](LICENSE)), like the ports it builds on. The SDK keeps its
-BSD-3-Clause license (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+Source code is provided under the GPL-3.0 License (see [LICENSE](LICENSE)). The SDK retains its BSD-3-Clause license (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
