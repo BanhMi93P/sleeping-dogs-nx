@@ -205,11 +205,24 @@ Press **`+` and `−` together** at any time during gameplay (or use touch navig
 
 ---
 
-## Performance & Overclocking
+## Performance, Clocks & Recommended Overclock
 
-- **Native 720p Tuned Preset (Default):** Reaches **~30–33 FPS** in Hong Kong open-world play on Switch (`Wave 5D` pooled render targets, native ARM64 NEON skinning/fog/Hi-Z culling & rasterizer, and dual-core worker scheduling).
-- **Further FPS Tuning:** Lower `Draw Distance`, `Pedestrian Density`, `Traffic Density`, `Light Shafts`, `Depth of Field`, or switch shadows to `0.5x` / `1 cascade` live from the **`+` + `−`** menu.
-- **Overclocking:** Light CPU/GPU/RAM tuning via `sys-clk` or `Horizon OC` improves frame pacing in dense driving scenes.
+Measured directly on Nintendo Switch hardware (`Wave 5D`, open-world Hong Kong gameplay):
+
+<div align="center">
+
+| Profile / Preset | Clock Speeds (`CPU / GPU / RAM`) | Measured Performance | Notes |
+| --- | --- | --- | --- |
+| **Default Release 720p** *(2 cascades, `0.67x` shadows, heavy post-FX off)* | **Stock Handheld (`1020 / 460.8 [APM] / 1331.2 MHz`)** | **~29.9 FPS avg** (`26–33 FPS` steady; dips to `~22–25 FPS` during dense streaming) | GPU `~25.2 ms`, render thread `~18.6 ms` |
+| **Full Stock Xbox 360 720p** *(SSAO, Planar Refl, 3 cascades, `1.0x` shadows)* | **Stock Handheld (`1020 / 460.8 [APM] / 1331.2 MHz`)** | **~18–22 FPS** | GPU `~31 ms`, render thread `~37 ms` |
+| **Balanced Stock Clocks** *(switch to `540p`, `0.5x` shadows, `1` cascade via `+` + `−`)* | **Stock Handheld (`1020 / 460.8 [APM] / 1331.2 MHz`)** | **~30 FPS smooth** | No overclock required |
+| **Recommended OC — Stable 30 FPS (Default 720p)** | **`CPU 1428–1581 MHz` / `GPU 460.8–537.6 MHz` / `RAM 1600 MHz`** | **Stable locked 30 FPS** | Optional `frame_cap = "30"` for flat `33.3 ms` frame pacing |
+| **Recommended OC — Stable 30 FPS (Full Stock 720p Quality)** | **`CPU 1581–1785 MHz` / `GPU 614.4–768 MHz` / `RAM 1600+ MHz`** | **Stable 30 FPS** with SSAO & Planar Reflections ON | Recommended docked or on charger |
+
+</div>
+
+- **Recommended `sys-clk` / `Horizon OC` sweet spot for handheld play:** **`CPU 1428–1581 MHz`**, **`GPU 537.6 MHz`**, **`RAM 1600 MHz`** gives smooth locked `30 FPS` at native `720p` (`Default Release` preset) with low heat and power draw.
+- You can also tune `Draw Distance`, `Pedestrian Density`, `Traffic Density`, `Shadow Cascades`, and post-FX toggles live via the **`+` + `−`** menu.
 
 > [!CAUTION]
 > Overclocking pushes the console beyond stock specifications and you do so at your own risk. Monitor temperatures and keep backups before changing system clocks.
@@ -248,17 +261,12 @@ Requires Windows, LLVM/Clang and Visual Studio Build Tools for host tooling (`re
 
 ---
 
-## Credits
+## Contributors
 
-- **United Front Games and Square Enix** — creators of *Sleeping Dogs* (2012). This is an unofficial, fan-made port with no affiliation.
-- **[BanhMi93P](https://github.com/BanhMi93P)** — Sleeping Dogs Nintendo Switch port (`Sleeping_Dogs-nx`), TU1 (`0.0.1.12`) & 26-DLC support, ARM64 NEON fog LUT/skinning/Hi-Z kernels, Deko3D renderer & shadow optimizations, startup splash & automatic Update/DLC installer.
-- **[ChanseyIsTheBest](https://github.com/ChanseyIsTheBest/renut_nx_ultimate_base)** — `renut_nx_ultimate_base` and sibling Xbox 360 Switch ports.
-- **[Tom Clay](https://github.com/rexglue/rexglue-sdk)** — the ReXGlue SDK, built on **[Xenia](https://xenia.jp)**.
-- **[masterspike52](https://github.com/masterspike52/reNut)** — reNut's Direct3D-level renderer.
-- **[StevensND](https://github.com/StevensND/nfsmw-nx)** — `nfsmw-nx` Switch SDK layer & Switch perf tooling.
-- **[hedge-dev](https://github.com/hedge-dev/XenosRecomp)** — XenosRecomp; **[renderbag](https://github.com/renderbag/plume)** — plume; **[fincs](https://github.com/devkitPro/deko3d)** — deko3d and [uam](https://github.com/devkitPro/uam).
-- **[devkitPro](https://devkitpro.org) and [switchbrew](https://github.com/switchbrew/libnx)** — devkitA64 and libnx.
-- Additional third-party libraries listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- **[BanhMi93P](https://github.com/BanhMi93P)**
+- **[ChanseyIsTheBest](https://github.com/ChanseyIsTheBest)**
+
+*(Original game by United Front Games / Square Enix. Upstream open-source libraries & notices are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).)*
 
 ---
 
