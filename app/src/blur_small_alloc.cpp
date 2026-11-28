@@ -189,13 +189,14 @@ void Refill(Global& g, Cache& tc, uint32_t c) {
 void Release(Cache& tc, uint32_t c, uint32_t keep) {
   Global& g = G();
   std::lock_guard lock(g.mutex);
-  while (tc.count[c] > keep) {
+  while (tc.count[c] > keep && tc.free[c]) {
     Node* n = tc.free[c];
     tc.free[c] = n->next;
     --tc.count[c];
     n->next = g.free[c];
     g.free[c] = n;
   }
+  if (!tc.free[c]) tc.count[c] = 0;
 }
 
 Cache::~Cache() {

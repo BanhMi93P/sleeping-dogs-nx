@@ -24,7 +24,6 @@
 82AF8200 6 console samples, 202 instructions, 2 direct callees
 82EFA478 5 console samples, 222 instructions, 2 direct callees
 82AFC008 5 console samples, 80 instructions, 0 direct callees
-82326028 5 console samples, 442 instructions, 2 direct callees
 82EF9DB0 4 console samples, 200 instructions, 2 direct callees
 82C0A570 4 console samples, 290 instructions, 0 direct callees
 82251500 4 console samples, 500 instructions, 4 direct callees

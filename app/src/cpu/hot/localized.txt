@@ -8,3 +8,4 @@
 826F1D68 atmospheric fog 3D LUT worker (hand native)
 826F5CF8 tile cull scan (hand native)
 8232F3A0 frustum & software Hi-Z culler (hand native)
+82326028 vertex skinning no-tan (hand native)

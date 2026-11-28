@@ -516,12 +516,17 @@ X_STATUS XThread::Create() {
   thread_ = rex::thread::Thread::Create(params, [this]() {
     rex::initialize_seh_thread();
 #if REX_PLATFORM_SWITCH
-    RexSwitchSetCurrentThreadPriority(SwitchPriorityFor(guest_thread_, thread_name_));
+    std::string initial_name;
+    {
+      std::lock_guard<std::mutex> lock(thread_lock_);
+      initial_name = thread_name_;
+    }
+    RexSwitchSetCurrentThreadPriority(SwitchPriorityFor(guest_thread_, initial_name));
     // banjo-nx (2026-10-27): with four cores granted, the audio threads go to the system core (NetherSX2_nx's
     // layout: threading_switch.h, banjo_system_core), at the same priority (0x2B; the output thread is above them).
     // (The XMA Decoder only with banjo_system_core_xma: the first four-core console run had core 3 full.)
-    if (!guest_thread_ && (std::string_view(thread_name_).starts_with("Audio Worker") ||
-                           (std::string_view(thread_name_).starts_with("XMA Decoder") && RexSwitchSystemCoreXma()))) {
+    if (!guest_thread_ && (std::string_view(initial_name).starts_with("Audio Worker") ||
+                           (std::string_view(initial_name).starts_with("XMA Decoder") && RexSwitchSystemCoreXma()))) {
       (void)RexSwitchMoveCurrentThreadToSystemCore(REX_SWITCH_PRIO_AUDIO);
     }
     // banjo-nx (2026-10-20, from sa2-nx): known to the pthread layer by its kernel handle, so another thread can set its cores
@@ -548,10 +553,15 @@ X_STATUS XThread::Create() {
     // Set thread ID override. This is used by logging.
     rex::thread::set_current_thread_id(handle());
 
+    std::string active_name;
+    {
+      std::lock_guard<std::mutex> lock(thread_lock_);
+      active_name = thread_name_;
+    }
     // Set name immediately, if we have one.
-    thread_->set_name(thread_name_);
+    thread_->set_name(active_name);
 
-    PROFILE_THREAD_ENTER(thread_name_.c_str());
+    PROFILE_THREAD_ENTER(active_name.c_str());
     PROFILE_THREAD_CREATED();
 
     // Execute user code.
@@ -1571,10 +1581,15 @@ object_ref<XThread> XThread::Restore(KernelState* kernel_state, stream::ByteStre
       rex::thread::set_current_thread_id(thread->handle());
       runtime::ThreadState::Bind(thread->thread_state_.get());
 
+      std::string active_name;
+      {
+        std::lock_guard<std::mutex> lock(thread->thread_lock_);
+        active_name = thread->thread_name_;
+      }
       // Set name immediately, if we have one.
-      thread->thread_->set_name(thread->name());
+      thread->thread_->set_name(active_name);
 
-      PROFILE_THREAD_ENTER(thread->name().c_str());
+      PROFILE_THREAD_ENTER(active_name.c_str());
 
       current_xthread_tls_ = thread;
 

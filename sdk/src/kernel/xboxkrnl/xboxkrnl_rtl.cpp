@@ -434,6 +434,14 @@ static void xeEnterCriticalSection(X_RTL_CRITICAL_SECTION* cs, uint32_t cur_thre
     // waiter (object lookup, host condition variable, a context switch each way).
     spin_count = default_spin;
   }
+#if defined(__SWITCH__)
+  // Switch runs 5+ game threads on 2 cores (Core 1 is dedicated to Render).
+  // Cap guest-initialized spin counts (up to 65,280) to default_spin when set
+  // so threads yield promptly instead of burning yield loops on a preempted owner.
+  if (default_spin > 0 && spin_count > default_spin) {
+    spin_count = default_spin;
+  }
+#endif
 
   if (cs->owning_thread == cur_thread) {
     // We already own the lock.

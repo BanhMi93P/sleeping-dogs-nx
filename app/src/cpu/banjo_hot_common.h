@@ -154,7 +154,7 @@ struct WriteLog {
   const uint64_t end = uint64_t(addr) + len - 1;
   const uint32_t first = addr >> 12;
   const uint32_t last = end > 0xFFFFFFFFull ? 0xFFFFFu : uint32_t(end >> 12);
-  if (last - first <= 1) {
+  if (len <= 4096u || last - first <= 1u) {
     CardPage(base, first);
     if (last != first) CardPage(base, last);
     return;

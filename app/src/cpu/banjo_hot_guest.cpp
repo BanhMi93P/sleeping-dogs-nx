@@ -199,8 +199,8 @@ REXCVAR_DEFINE_BOOL(banjo_hand_exp, true, "Banjo/Enhancements",
                     "826F1D68)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(banjo_hand_sd_skin, true, "Banjo/Enhancements",
-                    "Hand-written NEON/C++ natives of Sleeping Dogs' two vertex skinning workers "
-                    "(sub_826E9410 and sub_826E9CF8)")
+                    "Hand-written NEON/C++ natives of Sleeping Dogs' vertex skinning workers "
+                    "(sub_826E9410, sub_826E9CF8, and sub_82326028)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(banjo_hand_sd_fog_lut, true, "Banjo/Enhancements",
                     "Hand-written NEON/C++ native of Sleeping Dogs' 3D fog LUT worker (sub_826F1D68)")
