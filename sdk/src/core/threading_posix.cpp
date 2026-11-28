@@ -554,30 +554,25 @@ class PosixConditionBase {
       return this->signaled() || (interrupt && interrupt->load(std::memory_order_acquire));
     };
 #if defined(__SWITCH__)
-    // The timeout includes acquiring the internal lock. lock() ignored it, and a
-    // zero-timeout query could block behind another thread indefinitely.
+    // All locks here are short-lived mutex checks (never held across blocking
+    // waits). For any non-zero timeout, acquire mutex_ with blocking lock() so
+    // Horizon's kernel handles contention without 100 us sleep_for stalls.
     const auto deadline = timeout == std::chrono::milliseconds::max()
                               ? std::chrono::steady_clock::time_point::max()
                               : std::chrono::steady_clock::now() + timeout;
     std::unique_lock<std::mutex> lock(mutex_, std::defer_lock);
-    if (timeout == std::chrono::milliseconds::max()) {
+    if (timeout.count() > 0) {
       lock.lock();
     } else {
       int32_t try_spin = 0;
       while (!lock.try_lock()) {
-        if (++try_spin <= 32) {
+        if (++try_spin <= 64) {
 #if defined(__aarch64__)
           asm volatile("yield" ::: "memory");
 #endif
           continue;
         }
-        const auto now = std::chrono::steady_clock::now();
-        if (now >= deadline) {
-          return WaitResult::kTimeout;
-        }
-        // Sleeping lets the owner make progress even with a lower priority.
-        const auto remaining = std::chrono::ceil<std::chrono::microseconds>(deadline - now);
-        std::this_thread::sleep_for(std::min(remaining, std::chrono::microseconds(100)));
+        return WaitResult::kTimeout;
       }
     }
 #elif REX_PLATFORM_LINUX
@@ -652,152 +647,94 @@ class PosixConditionBase {
                         ? std::chrono::steady_clock::time_point::max()
                         : start_time + timeout;
 
-    // Reuse the allocation between polls; clear() releases the locks, not the memory.
-    thread_local std::vector<std::unique_lock<std::mutex>> thread_locks;
-    auto& locks = thread_locks;
-    struct LocksReleased {
-      std::vector<std::unique_lock<std::mutex>>& list;
-      ~LocksReleased() { list.clear(); }
-    } locks_released{locks};
-    locks.clear();
-    locks.reserve(count);
+    // Acquire unique handle mutexes in strict ascending pointer order. No other
+    // path holds more than one handle's mutex_, so ordered blocking lock() is
+    // deadlock-free and avoids try_lock + sleep_for(100us) wake-storm stalls.
+    struct SortedMultiLock {
+      enum : size_t { kInline = 64 };
+      PosixConditionBase* inline_ptrs[kInline];
+      std::vector<PosixConditionBase*> heap_ptrs;
+      PosixConditionBase** unique = inline_ptrs;
+      size_t unique_count = 0;
+      size_t locked_count = 0;
 
-    // Fast path: poll once before registering WakePoint on every handle (avoids multi_mutex_ + vector churn
-    // whenever a handle is already signaled or timeout == 0).
-    {
-      bool all_locked = true;
-      for (size_t i = 0; i < count; ++i) {
-        locks.emplace_back(handles[i]->mutex_, std::try_to_lock);
-        if (!locks.back().owns_lock()) {
-          all_locked = false;
-          break;
+      SortedMultiLock(PosixConditionBase* const* handles, size_t count) {
+        if (count > kInline) {
+          heap_ptrs.resize(count);
+          unique = heap_ptrs.data();
         }
-      }
-      if (all_locked) {
-        size_t first_signaled = std::numeric_limits<size_t>::max();
-        bool condition_met = false;
-        if (wait_all) {
-          bool all_signaled = true;
-          for (size_t i = 0; i < count; ++i) {
-            if (!handles[i]->signaled()) {
-              all_signaled = false;
-              break;
-            }
-            if (first_signaled == std::numeric_limits<size_t>::max()) {
-              first_signaled = i;
-            }
+        for (size_t i = 0; i < count; ++i) {
+          PosixConditionBase* h = handles[i];
+          size_t pos = i;
+          while (pos > 0 && unique[pos - 1] > h) {
+            unique[pos] = unique[pos - 1];
+            --pos;
           }
-          condition_met = all_signaled;
-        } else {
-          for (size_t i = 0; i < count; ++i) {
-            if (handles[i]->signaled()) {
-              first_signaled = i;
-              condition_met = true;
-              break;
-            }
+          unique[pos] = h;
+        }
+        size_t w = 0;
+        for (size_t i = 0; i < count; ++i) {
+          if (w == 0 || unique[i] != unique[w - 1]) {
+            unique[w++] = unique[i];
           }
         }
-        if (condition_met) {
-          if (wait_all) {
-            for (size_t i = 0; i < count; ++i) handles[i]->post_execution();
-          } else {
-            handles[first_signaled]->post_execution();
-          }
-          return std::make_pair(WaitResult::kSuccess, first_signaled);
-        }
-        locks.clear();
-        if (timeout.count() == 0) {
-          return std::make_pair<WaitResult, size_t>(WaitResult::kTimeout, 0);
-        }
-      } else {
-        locks.clear();
+        unique_count = w;
       }
-    }
 
-    // Registered for the whole call; the guard unregisters on every exit path.
-    struct MultiRegistration {
-      PosixConditionBase* const* handles;
-      size_t count;
-      WakePoint* wake;
-      MultiRegistration(PosixConditionBase* const* h, size_t n, WakePoint* w) : handles(h), count(n), wake(w) {
-        if (wake) {
-          for (size_t i = 0; i < count; ++i) handles[i]->RegisterMulti(wake);
+      ~SortedMultiLock() { UnlockAll(); }
+
+      void UnlockAll() {
+        while (locked_count > 0) {
+          unique[--locked_count]->mutex_.unlock();
         }
       }
-      ~MultiRegistration() {
-        if (wake) {
-          for (size_t i = 0; i < count; ++i) handles[i]->UnregisterMulti(wake);
-        }
-      }
-    } registration(handles, count, wake);
-    const auto safety = std::chrono::milliseconds(std::max(1, REXCVAR_GET(thread_multiwait_safety_ms)));
 
-    int32_t lock_spin = 0;
-    while (true) {
-      // Sampled BEFORE the poll: a handle signalled after this point bumps the sequence, so the park
-      // below returns at once instead of missing it.
-#if defined(__SWITCH__)
-      const uint32_t seen = wake ? wake->seq.load(std::memory_order_acquire) : 0;
-#else
-      const uint64_t seen = wake ? wake->seq.load(std::memory_order_acquire) : 0;
-#endif
-      size_t first_signaled = std::numeric_limits<size_t>::max();
-      bool condition_met = false;
-      bool all_locked = true;
-
-      for (size_t i = 0; i < count; ++i) {
+      void LockBlocking() {
+        for (size_t i = 0; i < unique_count; ++i) {
 #if REX_PLATFORM_LINUX
-        auto native_mutex = static_cast<pthread_mutex_t*>(handles[i]->mutex_.native_handle());
-        int result = pthread_mutex_trylock(native_mutex);
-        if (result == 0 || result == EOWNERDEAD) {
+          auto native_mutex = static_cast<pthread_mutex_t*>(unique[i]->mutex_.native_handle());
+          int result = pthread_mutex_lock(native_mutex);
           if (result == EOWNERDEAD) {
             pthread_mutex_consistent(native_mutex);
+          } else if (result != 0) {
+            UnlockAll();
+            return;
           }
-          locks.emplace_back(handles[i]->mutex_, std::adopt_lock);
-        } else {
-          all_locked = false;
-          break;
-        }
 #else
-        locks.emplace_back(handles[i]->mutex_, std::try_to_lock);
-        if (!locks.back().owns_lock()) {
-          all_locked = false;
-          break;
-        }
+          unique[i]->mutex_.lock();
 #endif
+          ++locked_count;
+        }
       }
 
-      if (!all_locked) {
-        locks.clear();
-        if (++lock_spin <= 32) {
-#if defined(__aarch64__)
-          asm volatile("yield" ::: "memory");
-#endif
-          continue;
-        }
-        // The timeout also expires when an object cannot be inspected.
-        // The earlier continue skipped the only timeout check.
-        const auto now = std::chrono::steady_clock::now();
-        if (now >= end_time) {
-          return std::make_pair<WaitResult, size_t>(WaitResult::kTimeout, 0);
-        }
-#if defined(__SWITCH__)
-        // On Horizon yielding is useless against a lower-priority thread:
-        // svcSleepThread(0) only yields to threads of the same priority. If the
-        // lock holder has lower priority and is on this core, it would never get
-        // to release the lock. A real sleep is needed.
-        const auto pause = timeout == std::chrono::milliseconds::max()
-                               ? std::chrono::microseconds(100)
-                               : std::min(std::chrono::ceil<std::chrono::microseconds>(end_time - now),
-                                          std::chrono::microseconds(100));
-        std::this_thread::sleep_for(pause);
+      bool TryLockAll() {
+        for (size_t i = 0; i < unique_count; ++i) {
+#if REX_PLATFORM_LINUX
+          auto native_mutex = static_cast<pthread_mutex_t*>(unique[i]->mutex_.native_handle());
+          int result = pthread_mutex_trylock(native_mutex);
+          if (result == 0 || result == EOWNERDEAD) {
+            if (result == EOWNERDEAD) {
+              pthread_mutex_consistent(native_mutex);
+            }
+          } else {
+            UnlockAll();
+            return false;
+          }
 #else
-        std::this_thread::yield();
+          if (!unique[i]->mutex_.try_lock()) {
+            UnlockAll();
+            return false;
+          }
 #endif
-        continue;
+          ++locked_count;
+        }
+        return true;
       }
-      lock_spin = 0;
+    } multi_lock(handles, count);
 
+    auto check_and_consume = [&]() -> std::pair<bool, size_t> {
+      size_t first_signaled = std::numeric_limits<size_t>::max();
+      bool condition_met = false;
       if (wait_all) {
         bool all_signaled = true;
         for (size_t i = 0; i < count; ++i) {
@@ -819,19 +756,88 @@ class PosixConditionBase {
           }
         }
       }
-
       if (condition_met) {
         if (wait_all) {
-          for (size_t i = 0; i < count; ++i) {
-            handles[i]->post_execution();
-          }
+          for (size_t i = 0; i < count; ++i) handles[i]->post_execution();
         } else {
           handles[first_signaled]->post_execution();
         }
-        return std::make_pair(WaitResult::kSuccess, first_signaled);
+      }
+      return std::make_pair(condition_met, first_signaled);
+    };
+
+    // Fast path: poll once before registering WakePoint on every handle (avoids multi_mutex_ + vector churn
+    // whenever a handle is already signaled or timeout == 0).
+    {
+      bool locked = false;
+      if (timeout.count() > 0) {
+        multi_lock.LockBlocking();
+        locked = (multi_lock.locked_count == multi_lock.unique_count);
+      } else {
+        int32_t spin = 0;
+        while (!(locked = multi_lock.TryLockAll())) {
+          if (++spin > 64) {
+            break;
+          }
+#if defined(__aarch64__)
+          asm volatile("yield" ::: "memory");
+#endif
+        }
+      }
+      if (locked) {
+        auto [condition_met, first_signaled] = check_and_consume();
+        multi_lock.UnlockAll();
+        if (condition_met) {
+          return std::make_pair(WaitResult::kSuccess, first_signaled);
+        }
+        if (timeout.count() == 0) {
+          return std::make_pair<WaitResult, size_t>(WaitResult::kTimeout, 0);
+        }
+      } else {
+        multi_lock.UnlockAll();
+        if (timeout.count() == 0) {
+          return std::make_pair<WaitResult, size_t>(WaitResult::kTimeout, 0);
+        }
+      }
+    }
+
+    // Registered for the whole call; the guard unregisters on every exit path.
+    struct MultiRegistration {
+      PosixConditionBase* const* handles;
+      size_t count;
+      WakePoint* wake;
+      MultiRegistration(PosixConditionBase* const* h, size_t n, WakePoint* w) : handles(h), count(n), wake(w) {
+        if (wake) {
+          for (size_t i = 0; i < count; ++i) handles[i]->RegisterMulti(wake);
+        }
+      }
+      ~MultiRegistration() {
+        if (wake) {
+          for (size_t i = 0; i < count; ++i) handles[i]->UnregisterMulti(wake);
+        }
+      }
+    } registration(handles, count, wake);
+    const auto safety = std::chrono::milliseconds(std::max(1, REXCVAR_GET(thread_multiwait_safety_ms)));
+
+    while (true) {
+      // Sampled BEFORE the poll: a handle signalled after this point bumps the sequence, so the park
+      // below returns at once instead of missing it.
+#if defined(__SWITCH__)
+      const uint32_t seen = wake ? wake->seq.load(std::memory_order_acquire) : 0;
+#else
+      const uint64_t seen = wake ? wake->seq.load(std::memory_order_acquire) : 0;
+#endif
+      multi_lock.LockBlocking();
+      if (multi_lock.locked_count != multi_lock.unique_count) {
+        multi_lock.UnlockAll();
+        return std::make_pair<WaitResult, size_t>(WaitResult::kFailed, 0);
       }
 
-      locks.clear();
+      auto [condition_met, first_signaled] = check_and_consume();
+      multi_lock.UnlockAll();
+      if (condition_met) {
+        return std::make_pair(WaitResult::kSuccess, first_signaled);
+      }
 
       auto now = std::chrono::steady_clock::now();
       if (now >= end_time) {
@@ -999,23 +1005,18 @@ class PosixCondition<Event> : public PosixConditionBase {
     const auto deadline = infinite ? std::chrono::steady_clock::time_point::max()
                                    : std::chrono::steady_clock::now() + timeout;
     std::unique_lock<std::mutex> lock(mutex_, std::defer_lock);
-    if (infinite) {
+    if (timeout.count() > 0) {
       lock.lock();
     } else {
       int32_t try_spin = 0;
       while (!lock.try_lock()) {
-        if (++try_spin <= 32) {
+        if (++try_spin <= 64) {
 #if defined(__aarch64__)
           asm volatile("yield" ::: "memory");
 #endif
           continue;
         }
-        const auto now = std::chrono::steady_clock::now();
-        if (now >= deadline) {
-          return WaitResult::kTimeout;
-        }
-        const auto remaining = std::chrono::ceil<std::chrono::microseconds>(deadline - now);
-        std::this_thread::sleep_for(std::min(remaining, std::chrono::microseconds(100)));
+        return WaitResult::kTimeout;
       }
     }
     if (signal_) {
@@ -1159,23 +1160,18 @@ class PosixCondition<Semaphore> : public PosixConditionBase {
     const auto deadline = infinite ? std::chrono::steady_clock::time_point::max()
                                    : std::chrono::steady_clock::now() + timeout;
     std::unique_lock<std::mutex> lock(mutex_, std::defer_lock);
-    if (infinite) {
+    if (timeout.count() > 0) {
       lock.lock();
     } else {
       int32_t try_spin = 0;
       while (!lock.try_lock()) {
-        if (++try_spin <= 32) {
+        if (++try_spin <= 64) {
 #if defined(__aarch64__)
           asm volatile("yield" ::: "memory");
 #endif
           continue;
         }
-        const auto now = std::chrono::steady_clock::now();
-        if (now >= deadline) {
-          return WaitResult::kTimeout;
-        }
-        const auto remaining = std::chrono::ceil<std::chrono::microseconds>(deadline - now);
-        std::this_thread::sleep_for(std::min(remaining, std::chrono::microseconds(100)));
+        return WaitResult::kTimeout;
       }
     }
     if (count_ > 0) {

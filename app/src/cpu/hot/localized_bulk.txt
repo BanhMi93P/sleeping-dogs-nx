@@ -6,7 +6,6 @@
 # line is "<address> <what>".
 # Functions of fewer than 40 instructions left out too, unless they have 50 samples or more.
 826F1D68 107 console samples, 678 instructions, 8 direct callees
-8232F3A0 89 console samples, 860 instructions, 11 direct callees
 826E9CF8 68 console samples, 656 instructions, 2 direct callees
 826E9410 54 console samples, 570 instructions, 2 direct callees
 82B28340 25 console samples, 918 instructions, 2 direct callees
