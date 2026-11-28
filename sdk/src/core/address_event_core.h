@@ -39,7 +39,7 @@ class AddressEventCore {
   int32_t SetLocked(bool manual_reset, bool& signal) {
     int32_t wake = 0;
     if (manual_reset) {
-      signal = true;
+      __atomic_store_n(&signal, true, __ATOMIC_SEQ_CST);
       if (blocked_ > grants_) {
         grants_ = blocked_;
         wake = -1;
@@ -48,7 +48,7 @@ class AddressEventCore {
       ++grants_;  // released directly: the event stays unsignalled
       wake = 1;
     } else {
-      signal = true;
+      __atomic_store_n(&signal, true, __ATOMIC_SEQ_CST);
     }
     if (wake) gen_.fetch_add(1, std::memory_order_relaxed);
     return wake;

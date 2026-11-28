@@ -12,7 +12,9 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 
 #include <rex/assert.h>
 #include <rex/audio/downmix.h>
@@ -20,6 +22,16 @@
 #include <rex/types.h>
 
 namespace rex::audio::conversion {
+
+inline float sanitize_finite(float v, uint32_t* non_finite_out) {
+  if (!std::isfinite(v)) [[unlikely]] {
+    if (non_finite_out) {
+      ++(*non_finite_out);
+    }
+    return 0.0f;
+  }
+  return v;
+}
 
 #if REX_ARCH_AMD64
 inline void sequential_6_BE_to_interleaved_6_LE(float* output, const float* input,
@@ -70,7 +82,7 @@ inline void sequential_6_BE_to_interleaved_6_LE(float* output, const float* inpu
 
 inline void sequential_6_BE_to_interleaved_2_LE(float* output, const float* input,
                                                 size_t ch_sample_count, const StereoFold& fold,
-                                                float gain) {
+                                                float gain, uint32_t* non_finite_out = nullptr) {
   assert_true(ch_sample_count % 4 == 0);
 
   const __m128i byte_swap_shuffle =
@@ -81,6 +93,20 @@ inline void sequential_6_BE_to_interleaved_2_LE(float* output, const float* inpu
   const __m128 scale = _mm_set1_ps(fold.scale * gain);
   const __m128 lo = _mm_set1_ps(-1.0f);
   const __m128 hi = _mm_set1_ps(1.0f);
+  const __m128 abs_mask = _mm_castsi128_ps(_mm_set1_epi32(0x7FFFFFFF));
+  const __m128 inf_vec = _mm_set1_ps(std::numeric_limits<float>::infinity());
+  auto sanitize_vec = [&](__m128 v) -> __m128 {
+    const __m128 finite_mask =
+        _mm_and_ps(_mm_cmpord_ps(v, v), _mm_cmplt_ps(_mm_and_ps(v, abs_mask), inf_vec));
+    if (non_finite_out) {
+      int bad = (~_mm_movemask_ps(finite_mask)) & 0xF;
+      while (bad) {
+        ++(*non_finite_out);
+        bad &= bad - 1;
+      }
+    }
+    return _mm_and_ps(v, finite_mask);
+  };
 
   for (size_t sample = 0; sample < ch_sample_count; sample += 4) {
     // load 4 samples from 6 channels each
@@ -90,13 +116,13 @@ inline void sequential_6_BE_to_interleaved_2_LE(float* output, const float* inpu
     __m128 lf = _mm_loadu_ps(&input[3 * ch_sample_count + sample]);
     __m128 bl = _mm_loadu_ps(&input[4 * ch_sample_count + sample]);
     __m128 br = _mm_loadu_ps(&input[5 * ch_sample_count + sample]);
-    // byte swap
-    fl = _mm_castsi128_ps(_mm_shuffle_epi8(_mm_castps_si128(fl), byte_swap_shuffle));
-    fr = _mm_castsi128_ps(_mm_shuffle_epi8(_mm_castps_si128(fr), byte_swap_shuffle));
-    fc = _mm_castsi128_ps(_mm_shuffle_epi8(_mm_castps_si128(fc), byte_swap_shuffle));
-    lf = _mm_castsi128_ps(_mm_shuffle_epi8(_mm_castps_si128(lf), byte_swap_shuffle));
-    bl = _mm_castsi128_ps(_mm_shuffle_epi8(_mm_castps_si128(bl), byte_swap_shuffle));
-    br = _mm_castsi128_ps(_mm_shuffle_epi8(_mm_castps_si128(br), byte_swap_shuffle));
+    // byte swap and sanitize each channel before folding so one non-finite channel cannot poison both speakers
+    fl = sanitize_vec(_mm_castsi128_ps(_mm_shuffle_epi8(_mm_castps_si128(fl), byte_swap_shuffle)));
+    fr = sanitize_vec(_mm_castsi128_ps(_mm_shuffle_epi8(_mm_castps_si128(fr), byte_swap_shuffle)));
+    fc = sanitize_vec(_mm_castsi128_ps(_mm_shuffle_epi8(_mm_castps_si128(fc), byte_swap_shuffle)));
+    lf = sanitize_vec(_mm_castsi128_ps(_mm_shuffle_epi8(_mm_castps_si128(lf), byte_swap_shuffle)));
+    bl = sanitize_vec(_mm_castsi128_ps(_mm_shuffle_epi8(_mm_castps_si128(bl), byte_swap_shuffle)));
+    br = sanitize_vec(_mm_castsi128_ps(_mm_shuffle_epi8(_mm_castps_si128(br), byte_swap_shuffle)));
 
     // Center and LFE land on both sides.
     const __m128 mid = _mm_add_ps(_mm_mul_ps(fc, center), _mm_mul_ps(lf, lfe));
@@ -115,18 +141,32 @@ inline void sequential_6_BE_to_interleaved_2_LE(float* output, const float* inpu
 // its result is front-left / front-right times the scale (a zero's sign aside, which the +0 mix it is added to drops),
 // clamped the same way.
 inline void front_2_of_6_BE_to_interleaved_2_LE(float* output, const float* input, size_t ch_sample_count,
-                                                float scale) {
+                                                float scale, uint32_t* non_finite_out = nullptr) {
   assert_true(ch_sample_count % 4 == 0);
   const __m128i byte_swap_shuffle =
       _mm_set_epi8(12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3);
   const __m128 s = _mm_set1_ps(scale);
   const __m128 lo = _mm_set1_ps(-1.0f);
   const __m128 hi = _mm_set1_ps(1.0f);
+  const __m128 abs_mask = _mm_castsi128_ps(_mm_set1_epi32(0x7FFFFFFF));
+  const __m128 inf_vec = _mm_set1_ps(std::numeric_limits<float>::infinity());
+  auto sanitize_vec = [&](__m128 v) -> __m128 {
+    const __m128 finite_mask =
+        _mm_and_ps(_mm_cmpord_ps(v, v), _mm_cmplt_ps(_mm_and_ps(v, abs_mask), inf_vec));
+    if (non_finite_out) {
+      int bad = (~_mm_movemask_ps(finite_mask)) & 0xF;
+      while (bad) {
+        ++(*non_finite_out);
+        bad &= bad - 1;
+      }
+    }
+    return _mm_and_ps(v, finite_mask);
+  };
   for (size_t sample = 0; sample < ch_sample_count; sample += 4) {
     __m128 fl = _mm_loadu_ps(&input[sample]);
     __m128 fr = _mm_loadu_ps(&input[ch_sample_count + sample]);
-    fl = _mm_castsi128_ps(_mm_shuffle_epi8(_mm_castps_si128(fl), byte_swap_shuffle));
-    fr = _mm_castsi128_ps(_mm_shuffle_epi8(_mm_castps_si128(fr), byte_swap_shuffle));
+    fl = sanitize_vec(_mm_castsi128_ps(_mm_shuffle_epi8(_mm_castps_si128(fl), byte_swap_shuffle)));
+    fr = sanitize_vec(_mm_castsi128_ps(_mm_shuffle_epi8(_mm_castps_si128(fr), byte_swap_shuffle)));
     const __m128 left = _mm_min_ps(_mm_max_ps(_mm_mul_ps(fl, s), lo), hi);
     const __m128 right = _mm_min_ps(_mm_max_ps(_mm_mul_ps(fr, s), lo), hi);
     _mm_storeu_ps(&output[sample * 2], _mm_unpacklo_ps(left, right));
@@ -149,17 +189,17 @@ inline void sequential_6_BE_to_interleaved_6_LE(float* output, const float* inpu
 
 inline void sequential_6_BE_to_interleaved_2_LE(float* output, const float* input,
                                                 size_t ch_sample_count, const StereoFold& fold,
-                                                float gain) {
+                                                float gain, uint32_t* non_finite_out = nullptr) {
   // Default 5.1 channel mapping is fl, fr, fc, lf, bl, br
   // https://docs.microsoft.com/en-us/windows/win32/xaudio2/xaudio2-default-channel-mapping
   const float scale = fold.scale * gain;
   for (size_t sample = 0; sample < ch_sample_count; sample++) {
-    const float fl = rex::byte_swap(input[0 * ch_sample_count + sample]);
-    const float fr = rex::byte_swap(input[1 * ch_sample_count + sample]);
-    const float fc = rex::byte_swap(input[2 * ch_sample_count + sample]);
-    const float lf = rex::byte_swap(input[3 * ch_sample_count + sample]);
-    const float bl = rex::byte_swap(input[4 * ch_sample_count + sample]);
-    const float br = rex::byte_swap(input[5 * ch_sample_count + sample]);
+    const float fl = sanitize_finite(rex::byte_swap(input[0 * ch_sample_count + sample]), non_finite_out);
+    const float fr = sanitize_finite(rex::byte_swap(input[1 * ch_sample_count + sample]), non_finite_out);
+    const float fc = sanitize_finite(rex::byte_swap(input[2 * ch_sample_count + sample]), non_finite_out);
+    const float lf = sanitize_finite(rex::byte_swap(input[3 * ch_sample_count + sample]), non_finite_out);
+    const float bl = sanitize_finite(rex::byte_swap(input[4 * ch_sample_count + sample]), non_finite_out);
+    const float br = sanitize_finite(rex::byte_swap(input[5 * ch_sample_count + sample]), non_finite_out);
     // Center and LFE land on both sides.
     const float mid = fc * fold.center + lf * fold.lfe;
     output[sample * 2] = std::clamp((fl + mid + bl * fold.surround) * scale, -1.0f, 1.0f);
@@ -169,10 +209,12 @@ inline void sequential_6_BE_to_interleaved_2_LE(float* output, const float* inpu
 
 // blur-nx (2026-11-13, #62): the AMD64 branch's front_2_of_6_BE_to_interleaved_2_LE, as this branch clamps.
 inline void front_2_of_6_BE_to_interleaved_2_LE(float* output, const float* input, size_t ch_sample_count,
-                                                float scale) {
+                                                float scale, uint32_t* non_finite_out = nullptr) {
   for (size_t sample = 0; sample < ch_sample_count; sample++) {
-    output[sample * 2] = std::clamp(rex::byte_swap(input[sample]) * scale, -1.0f, 1.0f);
-    output[sample * 2 + 1] = std::clamp(rex::byte_swap(input[ch_sample_count + sample]) * scale, -1.0f, 1.0f);
+    const float fl = sanitize_finite(rex::byte_swap(input[sample]), non_finite_out);
+    const float fr = sanitize_finite(rex::byte_swap(input[ch_sample_count + sample]), non_finite_out);
+    output[sample * 2] = std::clamp(fl * scale, -1.0f, 1.0f);
+    output[sample * 2 + 1] = std::clamp(fr * scale, -1.0f, 1.0f);
   }
 }
 #endif

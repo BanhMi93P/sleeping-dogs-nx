@@ -108,7 +108,9 @@ enum : uint32_t {
   kSdXform = 15,
   kSdQuat40 = 16,
   kSdFrustumLod = 17,
-  kNatives = 18
+  kSdAudioImdct = 18,
+  kSdLzDecomp = 19,
+  kNatives = 20
 };
 extern uint8_t g_state[kNatives];
 uint8_t Init(uint32_t which);
@@ -5038,7 +5040,7 @@ template <class S>
     const uint32_t p1_end = r30_init - uint32_t(c_end) * 4u;
     rem_start -= c_start;
     rem_end -= c_end;
-    r30_after1 = p1_start;
+    r30_after1 = (p1_start > p1_end) ? p1_end : p1_start;
     if (p1_start > p1_end) {
       cnt1 = int32_t((p1_start - p1_end) >> 2);
       if (!detail::Straight(p1_end, uint32_t(cnt1) * 4u)) [[unlikely]]
@@ -5869,7 +5871,7 @@ template <class S>
   const float dot = (a2 * a2) + (a1 * a1 + a0 * a0);
 #endif
   const float rem = 1.0f - dot;
-  float w = rem * RsqrtFast2(rem);
+  float w = (rem > 0.0f) ? (rem * RsqrtFast2(rem)) : 0.0f;
   if (neg) {
     uint32_t wu;
     std::memcpy(&wu, &w, 4);
@@ -6125,5 +6127,563 @@ Native(PPCContext &__restrict ctx, uint8_t *base, [[maybe_unused]] S &s) {
   return sd_frustum_lod::Run(ctx, base, s);
 }
 } // namespace n_sd_frustum_lod_822730E8
+
+// sub_82B3F3F8 - Wwise Vorbis mdct_backward(int n, float* in).
+// Exact native of Sleeping Dogs TU1's paired-layout Vorbis IMDCT using the
+// constant tables at 0x82FC2F00 (sincos0[513], sincos1[512], cPI2/3/1, bitrev).
+// Expects n to be a power of 2 in [64, 4096] and [in, in + n/2 * 4) straight.
+namespace sd_audio_imdct {
+
+constexpr uint32_t kTableVA = 0x82FC2F00u;
+
+struct Tables {
+  float sincos0[1026]; // 513 pairs (+0..+4103)
+  float sincos1[1024]; // 512 pairs (+4104..+8199)
+  float cPI2_8;        // +8208
+  float cPI3_8;        // +8224
+  float cPI1_8;        // +8240
+  uint8_t bitrev[16];  // +8256
+};
+
+[[gnu::always_inline]] inline float LoadBEf32(const uint8_t *p) {
+  uint32_t u;
+  std::memcpy(&u, p, 4);
+  u = __builtin_bswap32(u);
+  float f;
+  std::memcpy(&f, &u, 4);
+  return f;
+}
+
+[[gnu::always_inline]] inline void StoreBEf32(uint8_t *p, float f) {
+  uint32_t u;
+  std::memcpy(&u, &f, 4);
+  u = __builtin_bswap32(u);
+  std::memcpy(p, &u, 4);
+}
+
+inline const Tables &GetTables(uint8_t *base) {
+  static Tables tbl{};
+  static std::atomic<uint8_t> state{0};
+  if (state.load(std::memory_order_acquire) != 2u) [[unlikely]] {
+    uint8_t expected = 0u;
+    if (state.compare_exchange_strong(expected, 1u,
+                                      std::memory_order_acq_rel)) {
+      const uint8_t *tp = ::banjo::hot::Raw(base, kTableVA);
+      for (int i = 0; i < 1026; ++i)
+        tbl.sincos0[i] = LoadBEf32(tp + i * 4);
+      for (int i = 0; i < 1024; ++i)
+        tbl.sincos1[i] = LoadBEf32(tp + 4104u + i * 4);
+      tbl.cPI2_8 = LoadBEf32(tp + 8208u);
+      tbl.cPI3_8 = LoadBEf32(tp + 8224u);
+      tbl.cPI1_8 = LoadBEf32(tp + 8240u);
+      std::memcpy(tbl.bitrev, tp + 8256u, 16u);
+      state.store(2u, std::memory_order_release);
+    } else {
+      while (state.load(std::memory_order_acquire) != 2u) {
+#if defined(__aarch64__)
+        asm volatile("yield" ::: "memory");
+#endif
+      }
+    }
+  }
+  return tbl;
+}
+
+[[gnu::always_inline]] inline void Butterfly8(float *__restrict x) {
+  const float s0 = x[0] + x[1], d0 = x[0] - x[1];
+  const float s1 = x[2] + x[3], d1 = x[2] - x[3];
+  const float s2 = x[4] + x[5], d2 = x[4] - x[5];
+  const float s3 = x[6] + x[7], d3 = x[6] - x[7];
+  x[0] = d2 + d1;
+  x[1] = d3 - d0;
+  x[2] = d2 - d1;
+  x[3] = d3 + d0;
+  x[4] = s2 - s0;
+  x[5] = s3 - s1;
+  x[6] = s2 + s0;
+  x[7] = s3 + s1;
+}
+
+inline void Butterfly16(float *__restrict x, float cPI2_8) {
+  float sa[4], sb[4], da[4], db[4];
+  for (int k = 0; k < 4; ++k) {
+    const float a0 = x[8 + 2 * k], a1 = x[8 + 2 * k + 1];
+    const float b0 = x[2 * k], b1 = x[2 * k + 1];
+    da[k] = a0 - a1;
+    sa[k] = a0 + a1;
+    db[k] = b0 - b1;
+    sb[k] = b0 + b1;
+  }
+  x[0] = cPI2_8 * (da[0] - da[1]);
+  x[1] = -cPI2_8 * (db[0] + db[1]);
+  x[2] = cPI2_8 * (da[0] + da[1]);
+  x[3] = cPI2_8 * (db[0] - db[1]);
+  x[4] = da[2];
+  x[5] = -db[3];
+  x[6] = da[3];
+  x[7] = db[2];
+  for (int k = 0; k < 4; ++k) {
+    x[8 + 2 * k] = sa[k];
+    x[8 + 2 * k + 1] = sb[k];
+  }
+  Butterfly8(x);
+  Butterfly8(x + 8);
+}
+
+inline void Butterfly32(float *__restrict x, float cPI1_8, float cPI2_8,
+                        float cPI3_8) {
+  float sa[8], sb[8], da[8], db[8];
+  for (int k = 0; k < 8; ++k) {
+    const float a0 = x[16 + 2 * k], a1 = x[16 + 2 * k + 1];
+    const float b0 = x[2 * k], b1 = x[2 * k + 1];
+    da[k] = a0 - a1;
+    sa[k] = a0 + a1;
+    db[k] = b0 - b1;
+    sb[k] = b0 + b1;
+  }
+  x[0] = cPI3_8 * da[0] - cPI1_8 * da[1];
+  x[1] = -cPI1_8 * db[0] - cPI3_8 * db[1];
+  x[2] = cPI1_8 * da[0] + cPI3_8 * da[1];
+  x[3] = cPI3_8 * db[0] - cPI1_8 * db[1];
+  x[4] = cPI2_8 * (da[2] - da[3]);
+  x[5] = -cPI2_8 * (db[2] + db[3]);
+  x[6] = cPI2_8 * (da[2] + da[3]);
+  x[7] = cPI2_8 * (db[2] - db[3]);
+  x[8] = cPI1_8 * da[4] - cPI3_8 * da[5];
+  x[9] = -cPI3_8 * db[4] - cPI1_8 * db[5];
+  x[10] = cPI3_8 * da[4] + cPI1_8 * da[5];
+  x[11] = cPI1_8 * db[4] - cPI3_8 * db[5];
+  x[12] = da[6];
+  x[13] = -db[7];
+  x[14] = da[7];
+  x[15] = db[6];
+  for (int k = 0; k < 8; ++k) {
+    x[16 + 2 * k] = sa[k];
+    x[16 + 2 * k + 1] = sb[k];
+  }
+  Butterfly16(x, cPI2_8);
+  Butterfly16(x + 16, cPI2_8);
+}
+
+inline void ButterflyGeneric(const float *__restrict sincos0,
+                             float *__restrict x, int points, int trigint) {
+  const float *T = sincos0;
+  float *x1 = x + points - 4;
+  float *x2 = x + (points >> 1) - 4;
+  while (T < sincos0 + 1024) {
+    const float t0 = T[0], t1 = T[1];
+    const float a0 = x1[0], a1 = x1[1], a2 = x1[2], a3 = x1[3];
+    const float b0 = x2[0], b1 = x2[1], b2 = x2[2], b3 = x2[3];
+    const float da0 = a0 - a1, da1 = a2 - a3;
+    const float db0 = b0 - b1, db1 = b2 - b3;
+    x1[0] = a0 + a1;
+    x1[1] = b0 + b1;
+    x1[2] = a2 + a3;
+    x1[3] = b2 + b3;
+    x2[0] = -da1 * t0 + da0 * t1;
+    x2[1] = -db0 * t0 - db1 * t1;
+    x2[2] = da0 * t0 + da1 * t1;
+    x2[3] = -db1 * t0 + db0 * t1;
+    T += trigint;
+    x1 -= 4;
+    x2 -= 4;
+  }
+  do {
+    const float t0 = T[0], t1 = T[1];
+    const float a0 = x1[0], a1 = x1[1], a2 = x1[2], a3 = x1[3];
+    const float b0 = x2[0], b1 = x2[1], b2 = x2[2], b3 = x2[3];
+    const float da0 = a0 - a1, da1 = a2 - a3;
+    const float db0 = b0 - b1, db1 = b2 - b3;
+    x1[0] = a0 + a1;
+    x1[1] = b0 + b1;
+    x1[2] = a2 + a3;
+    x1[3] = b2 + b3;
+    x2[0] = da0 * t0 - da1 * t1;
+    x2[1] = -db1 * t0 - db0 * t1;
+    x2[2] = da1 * t0 + da0 * t1;
+    x2[3] = db0 * t0 - db1 * t1;
+    T -= trigint;
+    x1 -= 4;
+    x2 -= 4;
+  } while (T > sincos0);
+}
+
+template <class S>
+[[gnu::always_inline]] inline bool Run(PPCContext &__restrict ctx,
+                                       uint8_t *base, [[maybe_unused]] S &s) {
+  if (!On(kSdAudioImdct)) [[unlikely]]
+    return false;
+  const int32_t n = ctx.r3.s32;
+  const uint32_t in_va = ctx.r4.u32;
+  if (n < 64 || n > 4096 || (n & (n - 1)) != 0) [[unlikely]]
+    return false;
+  const uint32_t n2 = uint32_t(n) >> 1;
+  const uint32_t bytes = n2 * 4u;
+  if (!detail::Straight(in_va, bytes)) [[unlikely]]
+    return false;
+
+  s.Hand(kSdAudioImdct, uint32_t(n));
+  const Tables &tbl = GetTables(base);
+
+  alignas(16) float buf[2048];
+  const uint8_t *in_p = ::banjo::hot::Raw(base, in_va);
+#if defined(__aarch64__)
+  for (uint32_t i = 0; i < n2; i += 4u) {
+    uint8x16_t v = vld1q_u8(in_p + i * 4u);
+    vst1q_u8(reinterpret_cast<uint8_t *>(buf + i), vrev32q_u8(v));
+  }
+#else
+  for (uint32_t i = 0; i < n2; ++i)
+    buf[i] = LoadBEf32(in_p + i * 4u);
+#endif
+
+  int ld = 4;
+  uint32_t m = 16u;
+  while ((m & uint32_t(n)) == 0u) {
+    m <<= 1;
+    ++ld;
+  }
+  const int shift = 13 - ld;
+  const int step = 2 << shift;
+  const int in2 = int(n2);
+  const int in4 = n >> 2;
+
+  // Stage 1: prescale
+  {
+    const float *T = tbl.sincos0;
+    float *x = buf + in2 - 3;
+    while (x >= buf + in4) {
+      const float t0 = T[0], t1 = T[1];
+      const float a = x[0], b = x[2];
+      x[0] = t1 * b + t0 * a;
+      x[2] = t0 * b - t1 * a;
+      T += step;
+      x -= 4;
+    }
+    while (x >= buf) {
+      const float t0 = T[0], t1 = T[1];
+      const float a = x[0], b = x[2];
+      x[0] = t0 * b + t1 * a;
+      x[2] = t1 * b - t0 * a;
+      T -= step;
+      x -= 4;
+    }
+  }
+
+  // Stage 2: step 2
+  {
+    const float *T = tbl.sincos0;
+    float *x0 = buf + in2 - 4;
+    float *x1 = buf;
+    while (x0 >= buf + in4) {
+      const float t0 = T[0], t1 = T[1];
+      T += step;
+      const float u0 = T[0], u1 = T[1];
+      const float x1_0 = x1[0], x1_2 = x1[2];
+      const float x0_0 = x0[0], x0_2 = x0[2];
+      x0[0] = t1 * x1_2 - t0 * x1_0;
+      x0[2] = t0 * x1_2 + t1 * x1_0;
+      x1[0] = u0 * x0_2 - u1 * x0_0;
+      x1[2] = u1 * x0_2 + u0 * x0_0;
+      x0 -= 4;
+      x1 += 4;
+    }
+  }
+
+  // Stage 3: generic butterflies
+  for (int i = 0; i < 7 - shift; ++i) {
+    const int s0 = 1 << i;
+    const int s1 = in2 >> i;
+    const int s2 = (4 << shift) << i;
+    for (int j = 0; j < s0; ++j) {
+      ButterflyGeneric(tbl.sincos0, buf + j * s1, s1, s2);
+    }
+  }
+
+  // Stage 4: 32 -> 16 -> 8 butterflies
+  for (int j = 0; j < in2; j += 32) {
+    Butterfly32(buf + j, tbl.cPI1_8, tbl.cPI2_8, tbl.cPI3_8);
+  }
+
+  // Stage 5: bitreverse pairs
+  {
+    int k = 0;
+    float *x = buf + in2 - 2;
+    while (x > buf) {
+      const uint32_t rev = (uint32_t(tbl.bitrev[k & 0xF]) << 8) |
+                           (uint32_t(tbl.bitrev[(k >> 4) & 0xF]) << 4) |
+                           uint32_t(tbl.bitrev[k >> 8]);
+      float *rptr = buf + (int32_t(rev) >> shift);
+      if (x > rptr) {
+        std::swap(x[0], rptr[0]);
+        std::swap(x[1], rptr[1]);
+      }
+      x -= 2;
+      ++k;
+    }
+  }
+
+  // Stage 6: step 7 (reflects at T_start + 1024)
+  {
+    const float *T_start = (step >= 4) ? (tbl.sincos0 + (step >> 1)) : tbl.sincos1;
+    const float *T = T_start;
+    float *w0 = buf;
+    float *w1 = buf + in2;
+    while (w0 < w1 && T < T_start + 1024) {
+      w1 -= 2;
+      float r0 = w0[0] + w1[0];
+      float r1 = w1[1] - w0[1];
+      const float r2 = T[1] * r0 + T[0] * r1;
+      const float r3 = T[0] * r0 - T[1] * r1;
+      r0 = (w0[1] + w1[1]) * 0.5f;
+      r1 = (w0[0] - w1[0]) * 0.5f;
+      w0[0] = r0 + r2 * 0.5f;
+      w0[1] = r1 - r3 * 0.5f;
+      w1[0] = r0 - r2 * 0.5f;
+      w1[1] = -r1 - r3 * 0.5f;
+      w0 += 2;
+      T += step;
+    }
+    while (w0 < w1) {
+      T -= step;
+      w1 -= 2;
+      float r0 = w0[0] + w1[0];
+      float r1 = w1[1] - w0[1];
+      const float r2 = T[0] * r0 + T[1] * r1;
+      const float r3 = T[1] * r0 - T[0] * r1;
+      r0 = (w0[1] + w1[1]) * 0.5f;
+      r1 = (w0[0] - w1[0]) * 0.5f;
+      w0[0] = r0 + r2 * 0.5f;
+      w0[1] = r1 - r3 * 0.5f;
+      w1[0] = r0 - r2 * 0.5f;
+      w1[1] = -r1 - r3 * 0.5f;
+      w0 += 2;
+    }
+  }
+
+  // Stage 7: step 8
+  {
+    const int step4 = step >> 2;
+    if (step4 > 1) {
+      const float *T =
+          (step4 >= 4) ? (tbl.sincos0 + (step4 >> 1)) : tbl.sincos1;
+      float *w = buf;
+      while (w < buf + in2) {
+        const float w0 = w[0], w1 = w[1];
+        w[0] = w0 * T[0] - w1 * T[1];
+        w[1] = -(w0 * T[1] + w1 * T[0]);
+        T += step4;
+        w += 2;
+      }
+    } else if (step4 == 1) {
+      const float *T0 = tbl.sincos0;
+      const float *T1 = tbl.sincos1;
+      float *w = buf;
+      for (int k = 0; k < 512 && w < buf + in2; ++k) {
+        const float cA = 0.5f * (T0[2 * k] + T1[2 * k]);
+        const float sA = 0.5f * (T0[2 * k + 1] + T1[2 * k + 1]);
+        const float cB = 0.5f * (T1[2 * k] + T0[2 * k + 2]);
+        const float sB = 0.5f * (T1[2 * k + 1] + T0[2 * k + 3]);
+        const float w0 = w[0], w1 = w[1], w2 = w[2], w3 = w[3];
+        w[0] = w0 * cA - w1 * sA;
+        w[1] = -(w0 * sA + w1 * cA);
+        w[2] = w2 * cB - w3 * sB;
+        w[3] = -(w2 * sB + w3 * cB);
+        w += 4;
+      }
+    }
+  }
+
+  if (!s.Note(in_va, bytes)) [[unlikely]]
+    return true;
+  ::banjo::hot::Card(base, in_va, bytes);
+  uint8_t *out_p = ::banjo::hot::Raw(base, in_va);
+#if defined(__aarch64__)
+  for (uint32_t i = 0; i < n2; i += 4u) {
+    uint8x16_t v = vld1q_u8(reinterpret_cast<const uint8_t *>(buf + i));
+    vst1q_u8(out_p + i * 4u, vrev32q_u8(v));
+  }
+#else
+  for (uint32_t i = 0; i < n2; ++i)
+    StoreBEf32(out_p + i * 4u, buf[i]);
+#endif
+  return true;
+}
+
+} // namespace sd_audio_imdct
+
+namespace n_sd_audio_imdct_82B3F3F8 {
+template <class S>
+[[gnu::always_inline]] inline bool
+Native(PPCContext &__restrict ctx, uint8_t *base, [[maybe_unused]] S &s) {
+  return sd_audio_imdct::Run(ctx, base, s);
+}
+} // namespace n_sd_audio_imdct_82B3F3F8
+
+// sub_8231D750 - Sleeping Dogs 'QCMP' LZSS + 32-entry match-ring decompressor.
+// Arguments: r3 = compressed buffer VA ('QCMP' header), r5 = dst VA.
+// Returns decompressed byte count in r3 (or declines on non-BE 'QCMP' /
+// bounds mismatch). Pre-scans tokens so the exact output size is checked with
+// s.Note before writing, and invokes sub_82208240 at yield checkpoints matching
+// the global threshold at 0x82F8BCFC.
+namespace sd_lz_decomp {
+
+constexpr uint32_t kMagicQCMP = 0x51434D50u;
+constexpr uint32_t kYieldThresholdVA = 0x82F8BCFCu;
+
+template <class C, class S>
+[[gnu::always_inline]] inline bool Run(PPCContext &__restrict ctx,
+                                       uint8_t *base, [[maybe_unused]] S &s) {
+  if (!On(kSdLzDecomp)) [[unlikely]]
+    return false;
+  const uint32_t hdr_va = ctx.r3.u32;
+  const uint32_t dst_va = ctx.r5.u32;
+  if (!detail::Straight(hdr_va, 64u)) [[unlikely]]
+    return false;
+  const uint8_t *hdr = ::banjo::hot::Raw(base, hdr_va);
+  if (sd_skin::ReadBE32(hdr) != kMagicQCMP) [[unlikely]]
+    return false;
+
+  const uint32_t header_size = sd_skin::ReadBE32(hdr + 8u);
+  const uint32_t total_len = sd_skin::ReadBE32(hdr + 20u);
+  if (total_len < header_size) [[unlikely]]
+    return false;
+  const uint32_t comp_len = total_len - header_size;
+  if (uint64_t(hdr_va) + header_size + comp_len > 0x100000000ull) [[unlikely]]
+    return false;
+  const uint32_t src_va = hdr_va + header_size;
+
+  if (comp_len == 0u) {
+    s.Hand(kSdLzDecomp, 0u);
+    ctx.r3.s64 = 0;
+    return true;
+  }
+  if (!detail::Straight(src_va, comp_len)) [[unlikely]]
+    return false;
+
+  const uint8_t *__restrict src = ::banjo::hot::Raw(base, src_va);
+  const uint8_t *const src_end = src + comp_len;
+
+  // Dry-run pre-scan: compute exact output size and validate all offsets/tags.
+  uint32_t ring_len[32] = {};
+  uint32_t ring_dist[32] = {};
+  uint32_t ring_idx = 0u;
+  uint64_t out_total = 0u;
+  for (const uint8_t *p = src; p < src_end;) {
+    const uint8_t op = *p++;
+    if (op < 32u) {
+      const uint32_t lit = uint32_t(op) + 1u;
+      if (size_t(src_end - p) < lit) [[unlikely]]
+        return false;
+      p += lit;
+      out_total += lit;
+    } else if ((op >> 5) == 1u) {
+      const uint32_t idx = op & 0x1Fu;
+      const uint32_t len = ring_len[idx];
+      const uint32_t dist = ring_dist[idx];
+      if (len > 0u && (dist == 0u || dist > out_total)) [[unlikely]]
+        return false;
+      out_total += len;
+    } else {
+      const uint32_t tag = op >> 5;
+      if (p >= src_end) [[unlikely]]
+        return false;
+      const uint32_t dist = (uint32_t(op & 0x1Fu) << 8) | uint32_t(*p++);
+      uint32_t len = tag + 1u;
+      if (tag == 7u) {
+        if (p >= src_end) [[unlikely]]
+          return false;
+        len = uint32_t(*p++) + 1u;
+      }
+      ring_len[ring_idx] = len;
+      ring_dist[ring_idx] = dist;
+      ring_idx = (ring_idx + 1u) & 31u;
+      if (len > 0u && (dist == 0u || dist > out_total)) [[unlikely]]
+        return false;
+      out_total += len;
+    }
+    if (out_total > 0x7FFFFFFFull) [[unlikely]]
+      return false;
+  }
+
+  const uint32_t out_size = uint32_t(out_total);
+  if (out_size != 0u && !detail::Straight(dst_va, out_size)) [[unlikely]]
+    return false;
+
+  s.Hand(kSdLzDecomp, out_size);
+  if (out_size != 0u && !s.Note(dst_va, out_size)) [[unlikely]]
+    return true;
+
+  uint8_t *__restrict dst = ::banjo::hot::Raw(base, dst_va);
+  const uint8_t *const yield_ptr = ::banjo::hot::Raw(base, kYieldThresholdVA);
+  uint32_t cur_out = 0u;
+  uint32_t last_yield_out = 0u;
+  uint32_t ring[32] = {};
+  uint32_t rpos = 0u;
+
+  for (const uint8_t *p = src; p < src_end;) {
+    const uint32_t yield_thresh = sd_skin::ReadBE32(yield_ptr);
+    const uint8_t op = *p++;
+    if ((cur_out - last_yield_out) > yield_thresh) [[unlikely]] {
+      last_yield_out = cur_out;
+      ctx.r3.s64 = 0;
+      C::sub_82208240(ctx, base, s);
+      if (s.Stopped()) {
+        if (cur_out != 0u)
+          ::banjo::hot::Card(base, dst_va, cur_out);
+        return true;
+      }
+    }
+
+    if (op < 32u) {
+      const uint32_t lit = uint32_t(op) + 1u;
+      std::memcpy(dst + cur_out, p, lit);
+      p += lit;
+      cur_out += lit;
+    } else {
+      uint32_t len;
+      uint32_t dist;
+      if ((op >> 5) == 1u) {
+        const uint32_t packed = ring[op & 0x1Fu];
+        len = packed >> 16;
+        dist = packed & 0xFFFFu;
+      } else {
+        const uint32_t tag = op >> 5;
+        dist = (uint32_t(op & 0x1Fu) << 8) | uint32_t(*p++);
+        len = (tag == 7u) ? (uint32_t(*p++) + 1u) : (tag + 1u);
+        ring[rpos] = (len << 16) | dist;
+        rpos = (rpos + 1u) & 31u;
+      }
+      if (len != 0u) {
+        uint8_t *d = dst + cur_out;
+        const uint8_t *sref = d - dist;
+        if (dist >= len) {
+          std::memcpy(d, sref, len);
+        } else if (dist == 1u) {
+          std::memset(d, sref[0], len);
+        } else {
+          for (uint32_t k = 0u; k < len; ++k)
+            d[k] = sref[k];
+        }
+        cur_out += len;
+      }
+    }
+  }
+
+  if (out_size != 0u)
+    ::banjo::hot::Card(base, dst_va, out_size);
+  ctx.r3.s64 = int32_t(out_size);
+  return true;
+}
+
+} // namespace sd_lz_decomp
+
+namespace n_sd_lz_decomp_8231D750 {
+template <class C, class S>
+[[gnu::always_inline]] inline bool
+Native(PPCContext &__restrict ctx, uint8_t *base, [[maybe_unused]] S &s) {
+  return sd_lz_decomp::Run<C>(ctx, base, s);
+}
+} // namespace n_sd_lz_decomp_8231D750
 
 } // namespace banjo::hand

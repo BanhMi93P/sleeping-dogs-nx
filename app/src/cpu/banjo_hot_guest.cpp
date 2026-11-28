@@ -320,6 +320,14 @@ REXCVAR_DEFINE_BOOL(banjo_hand_sd_frustum_lod, true, "Banjo/Enhancements",
                     "Hand-written NEON native of Sleeping Dogs' frustum cull & "
                     "LOD screen-size test (sub_822730E8)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(banjo_hand_sd_audio_imdct, true, "Banjo/Enhancements",
+                    "Hand-written native of Wwise Vorbis mdct_backward "
+                    "(sub_82B3F3F8)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(banjo_hand_sd_lz_decomp, true, "Banjo/Enhancements",
+                    "Hand-written native of Sleeping Dogs' QCMP LZSS "
+                    "decompressor (sub_8231D750)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 namespace banjo::hand {
 
@@ -343,7 +351,9 @@ constexpr const char *kNames[kNatives] = {"memcpy",
                                           "Wwise Huffman decode",
                                           "TransformNode world matrix",
                                           "40-bit quaternion unpacker",
-                                          "frustum/LOD screen-size test"};
+                                          "frustum/LOD screen-size test",
+                                          "Wwise Vorbis mdct_backward",
+                                          "QCMP LZSS decompressor"};
 constexpr const char *kKeys[kNatives] = {
     "banjo_hand_memcpy",        "banjo_hand_memset",
     "banjo_hand_constants",     "banjo_hand_state_flush",
@@ -353,7 +363,8 @@ constexpr const char *kKeys[kNatives] = {
     "banjo_hand_sd_cull",       "banjo_hand_sd_hiz_rast",
     "banjo_hand_sd_audio_lap",  "banjo_hand_sd_audio_pitch",
     "banjo_hand_sd_audio_huff", "banjo_hand_sd_xform",
-    "banjo_hand_sd_quat40",     "banjo_hand_sd_frustum_lod"};
+    "banjo_hand_sd_quat40",     "banjo_hand_sd_frustum_lod",
+    "banjo_hand_sd_audio_imdct", "banjo_hand_sd_lz_decomp"};
 bool Own(uint32_t which) {
   return which == kMemcpy         ? bool(REXCVAR_GET(banjo_hand_memcpy))
          : which == kMemset       ? bool(REXCVAR_GET(banjo_hand_memset))
@@ -371,8 +382,10 @@ bool Own(uint32_t which) {
          : which == kSdAudioPitch ? bool(REXCVAR_GET(banjo_hand_sd_audio_pitch))
          : which == kSdAudioHuff  ? bool(REXCVAR_GET(banjo_hand_sd_audio_huff))
          : which == kSdXform      ? bool(REXCVAR_GET(banjo_hand_sd_xform))
-         : which == kSdQuat40 ? bool(REXCVAR_GET(banjo_hand_sd_quat40))
-                              : bool(REXCVAR_GET(banjo_hand_sd_frustum_lod));
+         : which == kSdQuat40     ? bool(REXCVAR_GET(banjo_hand_sd_quat40))
+         : which == kSdFrustumLod ? bool(REXCVAR_GET(banjo_hand_sd_frustum_lod))
+         : which == kSdAudioImdct ? bool(REXCVAR_GET(banjo_hand_sd_audio_imdct))
+                                  : bool(REXCVAR_GET(banjo_hand_sd_lz_decomp));
 }
 std::atomic<uint64_t> g_sizes[kNatives][34];
 } // namespace

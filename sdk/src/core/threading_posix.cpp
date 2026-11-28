@@ -27,6 +27,7 @@ static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC,
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -822,7 +823,11 @@ public:
         }
         return true;
       }
-    } multi_lock(handles, count);
+    };
+    std::optional<SortedMultiLock> multi_lock;
+    if (wait_all) {
+      multi_lock.emplace(handles, count);
+    }
 
     auto check_and_consume = [&]() -> std::pair<bool, size_t> {
       size_t first_signaled = std::numeric_limits<size_t>::max();
@@ -859,17 +864,41 @@ public:
       return std::make_pair(condition_met, first_signaled);
     };
 
+    auto try_acquire_any = [&]() -> std::pair<bool, size_t> {
+      for (size_t i = 0; i < count; ++i) {
+        PosixConditionBase *h = handles[i];
+        if (!h->LikelySignaled()) {
+          continue;
+        }
+        std::lock_guard<std::mutex> lock(h->mutex_);
+        if (h->signaled()) {
+          h->post_execution();
+          return std::make_pair(true, i);
+        }
+      }
+      return std::make_pair(false, std::numeric_limits<size_t>::max());
+    };
+
     // Fast path: poll once before registering WakePoint on every handle (avoids
     // multi_mutex_ + vector churn whenever a handle is already signaled or
-    // timeout == 0).
-    {
+    // timeout == 0). For wait_all == false (WaitAny), check LikelySignaled()
+    // lock-free and lock only a candidate handle's mutex_ (zero SortedMultiLock).
+    if (!wait_all) {
+      auto [condition_met, first_signaled] = try_acquire_any();
+      if (condition_met) {
+        return std::make_pair(WaitResult::kSuccess, first_signaled);
+      }
+      if (timeout.count() == 0) {
+        return std::make_pair<WaitResult, size_t>(WaitResult::kTimeout, 0);
+      }
+    } else {
       bool locked = false;
       if (timeout.count() > 0) {
-        multi_lock.LockBlocking();
-        locked = (multi_lock.locked_count == multi_lock.unique_count);
+        multi_lock->LockBlocking();
+        locked = (multi_lock->locked_count == multi_lock->unique_count);
       } else {
         int32_t spin = 0;
-        while (!(locked = multi_lock.TryLockAll())) {
+        while (!(locked = multi_lock->TryLockAll())) {
           if (++spin > 64) {
             break;
           }
@@ -880,7 +909,7 @@ public:
       }
       if (locked) {
         auto [condition_met, first_signaled] = check_and_consume();
-        multi_lock.UnlockAll();
+        multi_lock->UnlockAll();
         if (condition_met) {
           return std::make_pair(WaitResult::kSuccess, first_signaled);
         }
@@ -888,7 +917,7 @@ public:
           return std::make_pair<WaitResult, size_t>(WaitResult::kTimeout, 0);
         }
       } else {
-        multi_lock.UnlockAll();
+        multi_lock->UnlockAll();
         if (timeout.count() == 0) {
           return std::make_pair<WaitResult, size_t>(WaitResult::kTimeout, 0);
         }
@@ -922,21 +951,28 @@ public:
       // sequence, so the park below returns at once instead of missing it.
 #if defined(__SWITCH__)
       const uint32_t seen =
-          wake ? wake->seq.load(std::memory_order_acquire) : 0;
+          wake ? wake->seq.load(std::memory_order_seq_cst) : 0;
 #else
       const uint64_t seen =
-          wake ? wake->seq.load(std::memory_order_acquire) : 0;
+          wake ? wake->seq.load(std::memory_order_seq_cst) : 0;
 #endif
-      multi_lock.LockBlocking();
-      if (multi_lock.locked_count != multi_lock.unique_count) {
-        multi_lock.UnlockAll();
-        return std::make_pair<WaitResult, size_t>(WaitResult::kFailed, 0);
-      }
+      if (!wait_all) {
+        auto [condition_met, first_signaled] = try_acquire_any();
+        if (condition_met) {
+          return std::make_pair(WaitResult::kSuccess, first_signaled);
+        }
+      } else {
+        multi_lock->LockBlocking();
+        if (multi_lock->locked_count != multi_lock->unique_count) {
+          multi_lock->UnlockAll();
+          return std::make_pair<WaitResult, size_t>(WaitResult::kFailed, 0);
+        }
 
-      auto [condition_met, first_signaled] = check_and_consume();
-      multi_lock.UnlockAll();
-      if (condition_met) {
-        return std::make_pair(WaitResult::kSuccess, first_signaled);
+        auto [condition_met, first_signaled] = check_and_consume();
+        multi_lock->UnlockAll();
+        if (condition_met) {
+          return std::make_pair(WaitResult::kSuccess, first_signaled);
+        }
       }
 
       auto now = std::chrono::steady_clock::now();
@@ -1016,6 +1052,7 @@ public:
   }
 
 protected:
+  inline virtual bool LikelySignaled() const { return true; }
   inline virtual bool signaled() const = 0;
   inline virtual void post_execution() = 0;
   // thread_signal_skip_idle: the notify of a state change, given the waiter
@@ -1083,7 +1120,7 @@ public:
     uint32_t waiters;
     {
       auto lock = std::unique_lock<std::mutex>(mutex_);
-      signal_ = true;
+      __atomic_store_n(&signal_, true, __ATOMIC_SEQ_CST);
       waiters = cond_waiters_;
     }
     // Notified after the lock is released: a woken waiter (on Horizon the XMA
@@ -1099,7 +1136,7 @@ public:
       return;
     }
     auto lock = std::unique_lock<std::mutex>(mutex_);
-    __atomic_store_n(&signal_, false, __ATOMIC_RELEASE);
+    __atomic_store_n(&signal_, false, __ATOMIC_SEQ_CST);
   }
 
 #if defined(__SWITCH__)
@@ -1204,10 +1241,13 @@ private:
   };
   detail::AddressEventCore<HorizonArbiter> address_;
 #endif
+  inline bool LikelySignaled() const override {
+    return __atomic_load_n(&signal_, __ATOMIC_SEQ_CST);
+  }
   inline bool signaled() const override { return signal_; }
   inline void post_execution() override {
     if (!manual_reset_) {
-      signal_ = false;
+      __atomic_store_n(&signal_, false, __ATOMIC_SEQ_CST);
     }
   }
   bool signal_;
@@ -1246,7 +1286,7 @@ public:
           bool to_count = false;
           wake += address_.SetLocked(false, to_count);
           if (to_count)
-            ++count_;
+            __atomic_store_n(&count_, count_ + 1, __ATOMIC_SEQ_CST);
         }
         has_count_ = count_ > 0;
       }
@@ -1266,7 +1306,7 @@ public:
     if (out_previous_count) {
       *out_previous_count = count_;
     }
-    count_ += release_count;
+    __atomic_store_n(&count_, count_ + release_count, __ATOMIC_SEQ_CST);
     const uint32_t waiters = cond_waiters_;
     lock.unlock();
     static const bool wake_one =
@@ -1355,9 +1395,12 @@ public:
 #endif
 
 private:
+  inline bool LikelySignaled() const override {
+    return __atomic_load_n(&count_, __ATOMIC_SEQ_CST) > 0;
+  }
   inline bool signaled() const override { return count_ > 0; }
   inline void post_execution() override {
-    count_--;
+    __atomic_store_n(&count_, count_ - 1, __ATOMIC_SEQ_CST);
 #if defined(__SWITCH__)
     has_count_ = count_ > 0; // blur-nx (2026-11-17, audit #10)
     if (AddressWaitOn()) {
@@ -1492,7 +1535,7 @@ public:
   bool Signal() override {
     {
       std::lock_guard<std::mutex> lock(mutex_);
-      signal_ = true;
+      __atomic_store_n(&signal_, true, __ATOMIC_SEQ_CST);
     }
     cond_.notify_all();
     NotifyMulti();
@@ -1506,7 +1549,7 @@ public:
     std::lock_guard<std::mutex> lock(mutex_);
 
     callback_ = std::move(opt_callback);
-    signal_ = false;
+    __atomic_store_n(&signal_, false, __ATOMIC_SEQ_CST);
     wait_item_ = QueueTimerOnce(&CompletionRoutine, this, due_time);
   }
 
@@ -1518,7 +1561,7 @@ public:
     std::lock_guard<std::mutex> lock(mutex_);
 
     callback_ = std::move(opt_callback);
-    signal_ = false;
+    __atomic_store_n(&signal_, false, __ATOMIC_SEQ_CST);
     wait_item_ =
         QueueTimerRecurring(&CompletionRoutine, this, due_time, period);
   }
@@ -1551,10 +1594,13 @@ private:
   }
 
 private:
+  inline bool LikelySignaled() const override {
+    return __atomic_load_n(&signal_, __ATOMIC_SEQ_CST);
+  }
   inline bool signaled() const override { return signal_; }
   inline void post_execution() override {
     if (!manual_reset_) {
-      signal_ = false;
+      __atomic_store_n(&signal_, false, __ATOMIC_SEQ_CST);
     }
   }
   std::weak_ptr<TimerQueueWaitItem> wait_item_;

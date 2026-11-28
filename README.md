@@ -24,7 +24,7 @@ API, **deko3d**, via Renut's renderer (from [reNut](https://github.com/masterspi
 
 ## How to install
 
-1. Download **`sleeping-dogs-nx-v1.0.2.zip`** from
+1. Download **`sleeping-dogs-nx-v1.0.3.zip`** from
    [Releases](https://github.com/BanhMi93P/sleeping-dogs-nx/releases) and extract it to the root of your Switch SD card
    (`sdmc:/`), creating `sdmc:/switch/Sleeping_Dogs-nx/`.
 2. Copy your unpacked Xbox 360 base game files (`default.xex`, `Data/`, `.big`/`.bix`/`.bik`/`.pck`, etc.) into
@@ -93,9 +93,9 @@ Use the tables below to verify that your release files and Xbox 360 inputs match
 
 | File | Size | SHA-256 | MD5 |
 | --- | --- | --- | --- |
-| `sleeping-dogs-nx-v1.0.2.zip` | `90,670,571 B` (`86.47 MiB`) | `90eaf6b63008c25038805bae9b74da17e81be91a10480c24f7ea3714a5b20804` | `628d672b0dc8778bf7a70d39ae1f18a4` |
-| `Sleeping_Dogs-nx.nro` | `100,302,976 B` (`95.66 MiB`) | `2311af11b60275e2bbc0250be6da0d53f3a01e19298148270296186b3437eb58` | `9d525141704f4001f906370f1cae558a` |
-| `Sleeping_Dogs-nx.toml` | `2,945 B` | `662fb9b6bc9a83c5fae220a4a2e808e5a6a7824a424c5b800ce73dc3c12ea726` | `c6b712adf080d5cbbc3560c6c1d04b31` |
+| `sleeping-dogs-nx-v1.0.3.zip` | `91,723,040 B` (`87.47 MiB`) | `3228ba968089ba04f6c43cdd8840ed178ef414e2c1897ae576aae9f5ae117e67` | `35de8b23068a0f9ce8ed486bb5575556` |
+| `Sleeping_Dogs-nx.nro` | `102,776,960 B` (`98.02 MiB`) | `55e51e39bf0328cb8e57ec253815f7a051c66760a2a4ac752e06d9cefe2ca373` | `9ddc34038759f2c54dcb00841b35b80c` |
+| `Sleeping_Dogs-nx.toml` | `2,945 B` | `fa47182cdc3536a32acd2e01824e9c6b28d24aa1f037bd8f838351f4788f7b87` | `cb1f6d3dd1ce1a9f15c5becde4adb1e9` |
 | `deko3d_glsl.bin` | `35,399,912 B` (`33.76 MiB`) | `6984a341c93ecab1f4568569a93b945368e00c398e663007a0c70df1efbc7b25` | `ef16e7d1a849759f98f231a46219a554` |
 | `deko3d_shaders.bin` | `38,737,540 B` (`36.94 MiB`) | `8d7a988f4e7b4cc0fe722d8d6469c1cb2c6367ef96ac26692bbf461bce7642c9` | `243ee826bf58acfce77eba2a8c9ad2a3` |
 | `deko3d_shaders.bin.idx` | `125,152 B` (`0.12 MiB`) | `23a9e35f33ba22480c871f13d05b0b4bc04cec6cfe156a0d1c4510c76dfe2ebe` | `7c363641e32e4e016fa7a3ca6d3e93d2` |
@@ -225,7 +225,7 @@ Measured directly on Nintendo Switch hardware (`v1.0.2`, open-world Hong Kong ga
 - You can also tune `Draw Distance`, `Pedestrian Density`, `Traffic Density`, `Shadow Cascades`, and post-FX toggles live via the **`+` + `−`** menu.
 
 > [!NOTE]
-> **Known Issues & Notes (`v1.0.2`):**
+> **Known Issues & Notes (`v1.0.3`):**
 > - **Dynamic Resolution:** Enabling Dynamic Resolution (`banjo_renut_dynamic_resolution`) can currently cause graphical glitches/artifacts — leave it **Off** (default); this will be fixed in a future update.
 > - **Opening Chase Scene:** The opening chase sequence at the start of the game is very heavy and FPS will temporarily drop into the **20s (`2x FPS`)** before recovering during regular gameplay. Overclocking **CPU to `1428 MHz`** is recommended for smoother play.
 > - **Environment Shadows:** Environment shadows are currently missing/incomplete and will also be fixed in a future update.
@@ -242,7 +242,7 @@ Community guides:
 
 ## How it works
 
-- **Static recompilation, not emulation.** [ReXGlue](https://github.com/rexglue/rexglue-sdk) translates PowerPC functions from `default.xex` + TU1 `default.xexp` (`0.0.1.12`) to C++, compiled to AArch64 with LTO, **499** localized in-place hot copies (`app/src/cpu/hot/localized_bulk.txt`), **249** functions placed in `.text.hot`, **17** hand-written ARM64 NEON/native kernels (`app/src/cpu/hot/banjo_hand_natives.h`): `XDK memcpy/memset/exp`, 3D atmospheric fog LUT (`sub_82700BE0`), Hi-Z software rasterizer (`sub_82870D58`), frustum & Hi-Z culler (`sub_8233EB80`), AABB frustum/LOD projection (`sub_822730E8`), tile culler (`sub_82704B70`), transform hierarchy (`sub_8226D480`), 40-bit quaternion unpacker (`sub_828AD3A0`), Wwise overlap-add/pitch/Huffman (`sub_82B40278`, `sub_82B0F300`, `sub_82B43B40`), and 3 chunked vertex skinning variants (`sub_826F72A0`, `sub_826F7B88`, `sub_82335880`), paired with lock-free atomic `ObjectTable` and `BaseHeap::QueryProtect` paths and Horizon futex sync.
+- **Static recompilation, not emulation.** [ReXGlue](https://github.com/rexglue/rexglue-sdk) translates PowerPC functions from `default.xex` + TU1 `default.xexp` (`0.0.1.12`) to C++, compiled to AArch64 with LTO, **759** localized in-place hot copies (`app/src/cpu/hot/localized_bulk.txt`), **249** functions placed in `.text.hot`, **19** hand-written ARM64 NEON/native kernels (`app/src/cpu/hot/banjo_hand_natives.h`): `XDK memcpy/memset/exp`, 3D atmospheric fog LUT (`sub_82700BE0`), Hi-Z software rasterizer (`sub_82870D58`), frustum & Hi-Z culler (`sub_8233EB80`), AABB frustum/LOD projection (`sub_822730E8`), tile culler (`sub_82704B70`), transform hierarchy (`sub_8226D480`), 40-bit quaternion unpacker (`sub_828AD3A0`), QCMP LZSS decompressor (`sub_8231D750`), Wwise Vorbis IMDCT/overlap-add/pitch/Huffman (`sub_82B3F3F8`, `sub_82B40278`, `sub_82B0F300`, `sub_82B43B40`), and 3 chunked vertex skinning variants (`sub_826F72A0`, `sub_826F7B88`, `sub_82335880`), paired with lock-free atomic `ObjectTable`/`WaitAny` and `BaseHeap::QueryProtect` paths, NaN-safe audio downmix, and Horizon futex sync.
 - **Native deko3d Xenos renderer.** Xbox 360 D3D9 command streams run natively on the Switch Maxwell GPU via Renut's renderer and [plume](https://github.com/renderbag/plume)'s deko3d backend, featuring `RG11B10` EDRAM HDR, EDRAM depth restore & multi-mip resolves, shadow depth-strip handover, `tex2Dbias` LOD fixes, pooled render targets (`sasrt_dedicated_targets = false`), and GPU/CPU skinning VB coherency tracking.
 - **Precompiled shader cache.** **19,423** translated GLSL shaders (`deko3d_glsl.bin`) and **7,817** precompiled Maxwell DKSH binaries (`deko3d_shaders.bin` + `.idx`) prevent gameplay shader-compilation hitches.
 - **Built-in Switch UX.** 3-second embedded startup splash (`startup.png`), automatic raw STFS Title Update (`tu0000000c_00000000`) & 26-DLC installer (`installer.jpg`, `sd_startup_overlay.cpp`) with automatic raw-file cleanup, UTF-8 NACP metadata, printed Switch A/B/X/Y mapping, and live `+` + `−` settings menu (`sleeping_dogs_graphics.cpp`).

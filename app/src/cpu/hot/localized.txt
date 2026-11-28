@@ -16,3 +16,5 @@
 8226D480 TransformNode UpdateWorldMatrix (hand native)
 828AD3A0 40-bit smallest-three quaternion unpacker (hand native)
 822730E8 Frustum cull and LOD screen-size test (hand native)
+82B3F3F8 Wwise Vorbis mdct_backward (hand native)
+8231D750 QCMP LZSS decompressor (hand native)

@@ -16,3 +16,5 @@
 8226D480 id=sd_xform_8226D480
 828AD3A0 id=sd_quat40_828AD3A0
 822730E8 id=sd_frustum_lod_822730E8 exact=r3
+82B3F3F8 id=sd_audio_imdct_82B3F3F8
+8231D750 id=sd_lz_decomp_8231D750 exact=r3 calls=82208240
