@@ -1,12 +1,12 @@
-# Sleeping Dogs hand-written natives (verified via tools/xdk_sigmatch.py against XDK 2.0.11164).
-82C0A570 id=nbref_C111C0 exact=r3
-82C0A9F8 id=sd_memcpy_small exact=r3
-82C0C4E0 id=nbref_C116F0 exact=r3
-82C0CC68 id=sd_exp exact=f1
-826E9410 id=sd_skin_826E9410
-826E9CF8 id=sd_skin_826E9CF8
-826F1D68 id=sd_fog_lut_826F1D68
-826F5CF8 id=sd_tile_cull_826F5CF8 calls=828579B8,82857658
-8232F3A0 id=sd_cull_8232F3A0 calls=82857658,82257A90
-82326028 id=sd_skin_82326028
-82859D38 id=sd_hiz_rast_82859D38
+# Sleeping Dogs TU1 (0.0.1.12) hand-written natives (remapped from verified Base 0.0.0.12 / XDK 2.0.11164).
+82C25EA0 id=nbref_C111C0 exact=r3
+82C26328 id=sd_memcpy_small exact=r3
+82C27E10 id=nbref_C116F0 exact=r3
+82C28598 id=sd_exp exact=f1
+826F72A0 id=sd_skin_826F72A0
+826F7B88 id=sd_skin_826F7B88
+82700BE0 id=sd_fog_lut_82700BE0
+82704B70 id=sd_tile_cull_82704B70 calls=8286E9D8,8286E770
+8233EB80 id=sd_cull_8233EB80 calls=8286E770,82268730
+82335880 id=sd_skin_82335880
+82870D58 id=sd_hiz_rast_82870D58

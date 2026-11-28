@@ -23,6 +23,7 @@
 #include "profiler/profiler.h"
 #include "profiler/profiler_overlay.h"
 #include "renut_engine/dlc_install.h"
+#include "sd_startup_overlay.h"
 // banjo-nx (2026-10-16): Renut's Direct3D-level renderer, the boot choice
 // banjo_renderer = "renut" (app/src/renut_engine/gpu,
 // tools/renut_gpu_import.py, docs/renut-renderer-port.md).
@@ -156,6 +157,8 @@ public:
     game_menu_ = std::make_unique<blur::GameMenuDialog>(
         drawer, config_path(), [this] { return runtime(); },
         [this] { return immediate_drawer(); });
+    startup_dialog_ = std::make_unique<sd::SdStartupDialog>(
+        drawer, [this] { return immediate_drawer(); });
 #if !REX_PLATFORM_SWITCH
     path_wizard_ = new PathSetupWizard(drawer);
     drawer->AddDialog(path_wizard_);
@@ -323,6 +326,10 @@ public:
   }
 
   void OnShutdown() override {
+    if (startup_dialog_) {
+      startup_dialog_->Stop();
+      startup_dialog_.reset();
+    }
     // Port 269 (2026-11-24, the Peggle 2 session's finding): the app's own
     // dialogs go first, while the SDK's ImGuiDrawer still exists.
     // ReXApp::OnDestroy frees the drawer right after OnShutdown, and these
@@ -384,8 +391,58 @@ public:
         }
       }
     }
-    // Standalone Base (0.0.0.12) build: Update/ discovery disabled for now.
-    paths.update_data_root.clear();
+    // Title Update 1 (0.0.1.12) discovery: installed user_data/update first, then raw drop folders.
+    if (paths.update_data_root.empty()) {
+      const std::filesystem::path update_candidates[] = {
+          paths.user_data_root.empty() ? std::filesystem::path()
+                                       : (paths.user_data_root / "update"),
+          folder.empty() ? std::filesystem::path() : (folder / "Update"),
+          folder.empty() ? std::filesystem::path() : (folder / "update"),
+          paths.game_data_root.empty() ? std::filesystem::path()
+                                       : (paths.game_data_root / "Update"),
+          paths.game_data_root.empty() ? std::filesystem::path()
+                                       : (paths.game_data_root / "update"),
+#if REX_PLATFORM_SWITCH
+          std::filesystem::path("/switch/Sleeping_Dogs-nx/Update"),
+          std::filesystem::path("/switch/Sleeping_Dogs-nx/update"),
+#endif
+      };
+      auto has_default_xexp = [&ec](const std::filesystem::path &dir) {
+        ec.clear();
+        if (std::filesystem::is_regular_file(dir / "default.xexp", ec))
+          return true;
+        ec.clear();
+        return std::filesystem::is_regular_file(dir / "DEFAULT.XEXP", ec);
+      };
+      for (const auto &candidate : update_candidates) {
+        if (candidate.empty())
+          continue;
+        if (std::filesystem::is_directory(candidate, ec) &&
+            has_default_xexp(candidate)) {
+          paths.update_data_root = candidate;
+          break;
+        }
+        ec.clear();
+      }
+      if (paths.update_data_root.empty()) {
+        for (const auto &candidate : update_candidates) {
+          if (candidate.empty() || !std::filesystem::is_directory(candidate, ec)) {
+            ec.clear();
+            continue;
+          }
+          for (std::filesystem::recursive_directory_iterator it(candidate, ec), end;
+               it != end && !ec; it.increment(ec)) {
+            if (it->is_regular_file(ec)) {
+              paths.update_data_root = candidate;
+              break;
+            }
+          }
+          ec.clear();
+          if (!paths.update_data_root.empty())
+            break;
+        }
+      }
+    }
     renut::dlc::SetUserDataRoot(
         paths.user_data_root); // the folder the DLC installer checks for
                                // installed ones
@@ -426,6 +483,16 @@ public:
   OnFinalizePaths(const rex::PathConfig &defaults,
                   std::function<void(rex::PathConfig)> resume) override {
     StartRenutRenderer();
+    if (startup_dialog_) {
+      startup_dialog_->Begin(defaults, [this, resume](rex::PathConfig resolved) {
+        renut::dlc::SetUserDataRoot(resolved.user_data_root);
+        app_context().CallInUIThreadDeferred(
+            [resume, resolved = std::move(resolved)]() mutable {
+              resume(std::move(resolved));
+            });
+      });
+      return std::nullopt;
+    }
     return rex::ReXApp::OnFinalizePaths(defaults, std::move(resume));
   }
 #endif
@@ -439,4 +506,5 @@ private:
   std::unique_ptr<FpsOverlayDialog> fps_dialog_;
   std::unique_ptr<ProfilerOverlayDialog> profiler_dialog_;
   std::unique_ptr<blur::GameMenuDialog> game_menu_; // blur-nx (2026-11-18)
+  std::unique_ptr<sd::SdStartupDialog> startup_dialog_;
 };

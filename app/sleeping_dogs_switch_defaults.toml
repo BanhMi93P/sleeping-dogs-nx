@@ -10,7 +10,8 @@ banjo_shader_misses = ""
 log_level = "warn"
 log_file_writer = false
 license_mask = 4294967295
-dlc_enabled = false
+dlc_enabled = true
+input_xbox_layout = false
 switch_software_keyboard = true
 banjo_show_profiler = false
 banjo_show_fps = false
@@ -54,7 +55,8 @@ banjo_deko3d_depth24 = true
 banjo_deko3d_push_constants = true
 banjo_deko3d_ring_cleaner = true
 banjo_deko3d_kick_submit = false
-banjo_late_input = true
+banjo_late_input = false
+sasrt_dedicated_targets = false
 banjo_deko3d_latency_trim = false
 banjo_display_sync = false
 banjo_deko3d_txq_constants = true
@@ -94,11 +96,13 @@ banjo_renut_draw_counts = false
 banjo_renut_tags_check = 256
 blur_renut_stack_surface_headers = false
 dishonored_renut_vertex_readable_check = true
-kernel_critsec_spin = 512
+kernel_critsec_spin = 2048
+global_lock_spin = 96
+thread_event_spin = 128
 thread_semaphore_address_wait = true
-switch_thread_cores = "AK::EventManage=0x8,AK::BankManager=0x8"
-switch_thread_priorities = "AK::EventManage=0x2D,Main XThread=0x39,XThread=0x3A"
-switch_yield_backoff_exempt = "Main XThread"
+switch_thread_cores = "AK::EventManage=0x8,AK::BankManager=0x8,Main XThread=0x5,main=0x5,XThread=0x7,HavokWorker=0x7"
+switch_thread_priorities = "AK::EventManage=0x2F,Main XThread=0x39,main=0x39,XThread=0x39,HavokWorker=0x39"
+switch_yield_backoff_exempt = "Main XThread,main,XThread,HavokWorker"
 banjo_renut_diag_gpu_shaders = false
 sasrt_gpu_diag_profile_vs = false
 sasrt_deko3d_diag_barriers = false

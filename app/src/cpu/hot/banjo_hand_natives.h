@@ -1972,29 +1972,29 @@ template <bool kHasExtra, bool kCheckTan = true, class S>
 
 } // namespace sd_skin
 
-namespace n_sd_skin_826E9410 {
+namespace n_sd_skin_826F72A0 {
 template <class S>
 [[gnu::always_inline]] inline bool
 Native(PPCContext &__restrict ctx, uint8_t *base, [[maybe_unused]] S &s) {
   return sd_skin::Run<false>(ctx, base, s);
 }
-} // namespace n_sd_skin_826E9410
+} // namespace n_sd_skin_826F72A0
 
-namespace n_sd_skin_826E9CF8 {
+namespace n_sd_skin_826F7B88 {
 template <class S>
 [[gnu::always_inline]] inline bool
 Native(PPCContext &__restrict ctx, uint8_t *base, [[maybe_unused]] S &s) {
   return sd_skin::Run<true>(ctx, base, s);
 }
-} // namespace n_sd_skin_826E9CF8
+} // namespace n_sd_skin_826F7B88
 
-namespace n_sd_skin_82326028 {
+namespace n_sd_skin_82335880 {
 template <class S>
 [[gnu::always_inline]] inline bool
 Native(PPCContext &__restrict ctx, uint8_t *base, [[maybe_unused]] S &s) {
   return sd_skin::Run<false, false>(ctx, base, s);
 }
-} // namespace n_sd_skin_82326028
+} // namespace n_sd_skin_82335880
 
 // Sleeping Dogs: 3D atmospheric fog LUT worker (sub_826F1D68, 20.5% active Game
 // Thread CPU across Main + 4 workers in e15f9e3a console profile, 386
@@ -2886,10 +2886,10 @@ template <class S>
   if ((atomic_ptr & 3u) != 0u || !detail::Straight(atomic_ptr, 4u) ||
       !detail::Straight(p16, 16u) || !detail::Straight(p20, 256u) ||
       !detail::Straight(0x82000CACu, 4u) ||
-      !detail::Straight(0x820095F4u, 4u) ||
-      !detail::Straight(0x82075E30u, 32u) ||
-      !detail::Straight(0x82075E50u, 16u) ||
-      !detail::Straight(0x82075E80u, 16u)) [[unlikely]]
+      !detail::Straight(0x82009624u, 4u) ||
+      !detail::Straight(0x82078F40u, 32u) ||
+      !detail::Straight(0x82078F60u, 16u) ||
+      !detail::Straight(0x82078F90u, 16u)) [[unlikely]]
     return false;
   if (slice_limit > 0u) {
     const uint64_t out_total = uint64_t(slice_limit) * 8192ull;
@@ -2939,7 +2939,7 @@ template <class S>
   const uint32_t fb12 = rex::ppc::QuietSingleBits(ReadBE32(r9 + 232u));
   const uint32_t fb11 = rex::ppc::QuietSingleBits(ReadBE32(r9 + 236u));
   const uint32_t fb28 =
-      rex::ppc::QuietSingleBits(ReadBE32(::banjo::hot::Raw(base, 0x820095F4u)));
+      rex::ppc::QuietSingleBits(ReadBE32(::banjo::hot::Raw(base, 0x82009624u)));
   const double f30 = double(ReadBEF32(r9 + 64u));
 
   uint32_t slice = AtomicIncBE32(base, atomic_ptr) - 1u;
@@ -2970,10 +2970,10 @@ template <class S>
   const float v123_s = Lane0(v124_init);
   const float v91_s = Lane0(VRefp(VSub(v59_halfpi, SplatBE<3>(v124_init))));
 
-  const Vec4 ang0 = LoadBE4Rev(::banjo::hot::Raw(base, 0x82075E80u));
-  const Vec4 c_sin_init = LoadBE4Rev(::banjo::hot::Raw(base, 0x82075E40u));
-  const Vec4 c_cos_init = LoadBE4Rev(::banjo::hot::Raw(base, 0x82075E30u));
-  const Vec4 c_5e50_init = LoadBE4Rev(::banjo::hot::Raw(base, 0x82075E50u));
+  const Vec4 ang0 = LoadBE4Rev(::banjo::hot::Raw(base, 0x82078F90u));
+  const Vec4 c_sin_init = LoadBE4Rev(::banjo::hot::Raw(base, 0x82078F50u));
+  const Vec4 c_cos_init = LoadBE4Rev(::banjo::hot::Raw(base, 0x82078F40u));
+  const Vec4 c_5e50_init = LoadBE4Rev(::banjo::hot::Raw(base, 0x82078F60u));
   const Vec4 v111_init = LoadBE4Rev(r9 + 16u);
   const Vec4 v112_init = LoadBE4Rev(jptr + 0u);
   const Vec4 v122_init = LoadBE4Rev(r9 + 128u);
@@ -3053,13 +3053,13 @@ template <class S>
 
 } // namespace sd_fog_lut
 
-namespace n_sd_fog_lut_826F1D68 {
+namespace n_sd_fog_lut_82700BE0 {
 template <class S>
 [[gnu::always_inline]] inline bool
 Native(PPCContext &__restrict ctx, uint8_t *base, [[maybe_unused]] S &s) {
   return sd_fog_lut::Run(ctx, base, s);
 }
-} // namespace n_sd_fog_lut_826F1D68
+} // namespace n_sd_fog_lut_82700BE0
 
 // ============================================================================
 // Hand-written native for sub_826F5CF8 (32x32 tiled occlusion/ID buffer scan).
@@ -3282,16 +3282,16 @@ template <class C, class S>
 
   ctx.r1.u32 = frame;
   ctx.r3.u64 = r4_in;
-  ctx.r4.u64 = 0x8200DF78u;
+  ctx.r4.u64 = 0x8200DFA8u;
   ctx.r5.u64 = buckets;
   ctx.r6.u64 = 4112u;
   ctx.r7.u64 = arg7;
   ctx.r8.u64 = 4112u;
-  C::sub_828579B8(ctx, base, s);
+  C::sub_8286E9D8(ctx, base, s);
 
   ctx.r3.u64 = atomicAddr;
   ctx.r4.u64 = 1u;
-  C::sub_82857658(ctx, base, s);
+  C::sub_8286E770(ctx, base, s);
 
   ctx.r1.u32 = r1_orig;
   return true;
@@ -3299,13 +3299,13 @@ template <class C, class S>
 
 } // namespace sd_tile_cull
 
-namespace n_sd_tile_cull_826F5CF8 {
+namespace n_sd_tile_cull_82704B70 {
 template <class C, class S>
 [[gnu::always_inline]] inline bool
 Native(PPCContext &__restrict ctx, uint8_t *base, [[maybe_unused]] S &s) {
   return sd_tile_cull::Run<C>(ctx, base, s);
 }
-} // namespace n_sd_tile_cull_826F5CF8
+} // namespace n_sd_tile_cull_82704B70
 
 // ============================================================================
 // Hand-written NEON native for sub_8232F3A0 (frustum, screen-size, and
@@ -3553,7 +3553,7 @@ AllocBucket(PPCContext &__restrict ctx, uint8_t *base, S &s, uint32_t r1_orig,
   ctx.r3.u64 = alloc_ptr;
   ctx.r4.u64 = 128u;
   ctx.r5.u64 = 128u;
-  C::sub_82257A90(ctx, base, s);
+  C::sub_82268730(ctx, base, s);
   ctx.r1.u32 = r1_orig;
   if (s.Stopped())
     return 0u;
@@ -3615,7 +3615,7 @@ template <class C, class S>
     }
     ctx.r3.u64 = atomic_counter_ptr;
     ctx.r4.u64 = 1u;
-    C::sub_82857658(ctx, base, s);
+    C::sub_8286E770(ctx, base, s);
     return ctx.r3.u32;
   };
 
@@ -4031,13 +4031,13 @@ template <class C, class S>
 
 } // namespace sd_cull
 
-namespace n_sd_cull_8232F3A0 {
+namespace n_sd_cull_8233EB80 {
 template <class C, class S>
 [[gnu::always_inline]] inline bool
 Native(PPCContext &__restrict ctx, uint8_t *base, [[maybe_unused]] S &s) {
   return sd_cull::Run<C>(ctx, base, s);
 }
-} // namespace n_sd_cull_8232F3A0
+} // namespace n_sd_cull_8233EB80
 
 // ============================================================================
 // Hand-written NEON native for sub_82859D38 (128x128 Hi-Z triangle rasterizer).
@@ -4440,12 +4440,12 @@ template <class S>
 
 } // namespace sd_hiz_rast
 
-namespace n_sd_hiz_rast_82859D38 {
+namespace n_sd_hiz_rast_82870D58 {
 template <class S>
 [[gnu::always_inline]] inline bool
 Native(PPCContext &__restrict ctx, uint8_t *base, [[maybe_unused]] S &s) {
   return sd_hiz_rast::Run(ctx, base, s);
 }
-} // namespace n_sd_hiz_rast_82859D38
+} // namespace n_sd_hiz_rast_82870D58
 
 } // namespace banjo::hand

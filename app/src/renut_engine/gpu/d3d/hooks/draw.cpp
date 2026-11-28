@@ -51,7 +51,7 @@ namespace {
 constexpr u32 kE_OUTOFMEMORY = 0x8007000Eu;
 // D3DVIEWPORT9 {0, 0, 0xFFFF, 0xFFFF, 0.0, 1.0} in N&B's data (unk_82001744):
 // the whole surface.
-constexpr u32 kFullViewport = 0x820F5B10;  // Sleeping Dogs Base 0.0.0.12: {0, 0, 0xFFFF, 0xFFFF, 0.0f, 1.0f}
+constexpr u32 kFullViewport = 0x820F9CF0;  // Sleeping Dogs TU1: {0, 0, 0xFFFF, 0xFFFF, 0.0f, 1.0f}
 // D3DRS_HIZWRITEENABLE's index in the render state table.
 constexpr u32 kRenderStateHiZWriteEnable = 97;
 
@@ -454,7 +454,7 @@ static void BeginTilingImpl(u32 device, u32 count, u32 rects_va, u32 color_va, u
   }
   d.SetW(native::off::TilingExtent, extent_x);
   d.SetW(native::off::TilingExtent + 4, extent_y);
-  d.SetW(0x34FC, flags);  // Sleeping Dogs XDK 21076 (verified at 0x82BBDEEC)
+  d.SetW(0x34FC, flags);  // Sleeping Dogs XDK 21076 (verified at 0x82BD975C)
 
   if (!(flags & 1) && !(d.B(native::off::Flags3) & 0x20)) {
     // The largest tile, from its origin: its clear covers a tile of EDRAM.
@@ -695,21 +695,21 @@ void QueueHostResolve(u32 device, u32 flags, const ClearRect *rect, u32 dest_tex
 // Sleeping Dogs draw, Begin/EndVertices, ClearF, Resolve & Tiling hooks (XDK 21076)
 // ---------------------------------------------------------------------------
 
-SD_RENUT_HOOK(sub_82BC6350, D3DDevice_DrawVertices_hook);         // D3DDevice_DrawVertices
-SD_RENUT_HOOK(sub_82BC6768, D3DDevice_DrawIndexedVertices_hook);  // D3DDevice_DrawIndexedVertices
-SD_RENUT_HOOK(sub_82BC5D28, D3DDevice_DrawVerticesUP_hook);       // D3DDevice_DrawVerticesUP
-SD_RENUT_HOOK(sub_82BC5868, D3DDevice_BeginVertices_hook);        // D3DDevice_BeginVertices
-SD_RENUT_HOOK(sub_82BC5858, D3DDevice_EndVertices_hook);          // D3DDevice_EndVertices
+SD_RENUT_HOOK(sub_82BE1CC0, D3DDevice_DrawVertices_hook);         // D3DDevice_DrawVertices
+SD_RENUT_HOOK(sub_82BE20D8, D3DDevice_DrawIndexedVertices_hook);  // D3DDevice_DrawIndexedVertices
+SD_RENUT_HOOK(sub_82BE1698, D3DDevice_DrawVerticesUP_hook);       // D3DDevice_DrawVerticesUP
+SD_RENUT_HOOK(sub_82BE11D8, D3DDevice_BeginVertices_hook);        // D3DDevice_BeginVertices
+SD_RENUT_HOOK(sub_82BE11C8, D3DDevice_EndVertices_hook);          // D3DDevice_EndVertices
 
 // void D3DDevice_DrawIndexedVerticesUP(...): VertexStreamZeroStride in caller's stack at +84.
-SD_RENUT_HOOK_RAW(sub_82BC62B0) {
+SD_RENUT_HOOK_RAW(sub_82BE1C20) {
   const u32 stride = LoadU32(ctx.r1.u32 + 84);
   D3DDevice_DrawIndexedVerticesUP_hook(ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32,
                                        ctx.r8.u32, ctx.r9.u32, ctx.r10.u32, stride);
 }
 
 // HRESULT D3DDevice_BeginIndexedVertices(...): ppVertexData in caller's stack at +84.
-SD_RENUT_HOOK_RAW(sub_82BC5D70) {
+SD_RENUT_HOOK_RAW(sub_82BE16E0) {
   const u32 pp_vertex_data = LoadU32(ctx.r1.u32 + 84);
   ctx.r3.u64 = D3DDevice_BeginIndexedVertices_hook(ctx.r3.u32, ctx.r4.u32, i32(ctx.r5.u32),
                                                    ctx.r6.u32, ctx.r7.u32, ctx.r8.u32, ctx.r9.u32,
@@ -717,7 +717,7 @@ SD_RENUT_HOOK_RAW(sub_82BC5D70) {
 }
 
 // void D3DDevice_ClearF(...): Z in f1 (r7's slot), Stencil in r8.
-SD_RENUT_HOOK_RAW(sub_82BC5660) {
+SD_RENUT_HOOK_RAW(sub_82BE0FD0) {
   const u32 device = ctx.r3.u32, flags = ctx.r4.u32, rect_va = ctx.r5.u32, color_va = ctx.r6.u32;
   ClearRect rect;
   const bool has_rect = rect_va && ReadRect(rect_va, rect);
@@ -725,11 +725,11 @@ SD_RENUT_HOOK_RAW(sub_82BC5660) {
   if (color_va)
     ReadVector4(color_va, color);
   QueueHostClear(device, flags, has_rect ? &rect : nullptr, color, float(ctx.f1.f64), ctx.r8.u32);
-  __imp__sub_82BC5660(ctx, base);
+  __imp__sub_82BE0FD0(ctx, base);
 }
 
 // void D3DDevice_Resolve(...): ClearZ in f1, ClearStencil at +92.
-SD_RENUT_HOOK_RAW(sub_82BCAD68) {
+SD_RENUT_HOOK_RAW(sub_82BE66D8) {
   const u32 device = ctx.r3.u32, flags = ctx.r4.u32, rect_va = ctx.r5.u32,
             dest_texture = ctx.r6.u32;
   const u32 point_va = ctx.r7.u32, dest_level = ctx.r8.u32, dest_slice = ctx.r9.u32,
@@ -744,16 +744,16 @@ SD_RENUT_HOOK_RAW(sub_82BCAD68) {
   }
   QueueHostResolve(device, flags, has_rect ? &rect : nullptr, dest_texture, dest_x, dest_y,
                    dest_level, dest_slice, color_va, float(ctx.f1.f64), clear_stencil);
-  __imp__sub_82BCAD68(ctx, base);
+  __imp__sub_82BE66D8(ctx, base);
 }
 
 // D3DDevice_BeginTiling / EndTiling (XDK 21076)
-SD_RENUT_HOOK_RAW(sub_82BBDD10) {
+SD_RENUT_HOOK_RAW(sub_82BD9680) {
   BeginTilingImpl(ctx.r3.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, ctx.r4.u32, float(ctx.f1.f64),
                   ctx.r9.u32);
 }
 
-SD_RENUT_HOOK_RAW(sub_82BBE080) {
+SD_RENUT_HOOK_RAW(sub_82BD99F0) {
   ctx.r3.u64 = EndTilingImpl(ctx.r3.u32, true, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32,
                              float(ctx.f1.f64), ctx.r9.u32, ctx.r10.u32);
 }

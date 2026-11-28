@@ -45,7 +45,7 @@
 
 using namespace renut::gpu;
 
-// Guest-allocated resources are freed by Sleeping Dogs' own D3DResource_Destroy (__imp__sub_82BC2898).
+// Guest-allocated resources are freed by Sleeping Dogs' own D3DResource_Destroy (__imp__sub_82BDE208).
 static inline void GameXMemFree(u32, u32) {}
 // The kernel's physical memory, as XPhysicalAlloc / XPhysicalFree use it.
 REX_IMPORT(__imp__MmAllocatePhysicalMemoryEx, MmAllocatePhysicalMemoryEx,
@@ -123,8 +123,8 @@ void FreePhysical(u32 va) {
 }
 
 // The GPU format table: per D3D format low 6 bits, bits per
-// pixel in the low byte, flags in the high one (Sleeping Dogs XDK 21076 Base 0.0.0.12).
-constexpr u32 kFormatTable = 0x82008868;
+// pixel in the low byte, flags in the high one (Sleeping Dogs XDK 21076).
+constexpr u32 kFormatTable = 0x82008898;
 
 u16 FormatTableEntry(u32 format) {
   const auto *table = GuestPtr<const be_u16>(kFormatTable);
@@ -803,7 +803,7 @@ void D3DVolume_LockBox_hook(u32 volume, mapped_u32 locked_box, mapped_u32 box,
 //     DWORD MipAddress) [0x8263D360]: the end of every Lock (D3DVertexBuffer_Unlock,
 // D3DSurface_UnlockRect, D3DArrayTexture_UnlockRect...), after the CPU has
 // written the data. The last unlock clears the written ranges, which D3D
-// flushes from the CPU cache first. N&B's font cache (sub_82BCFE28) writes
+// flushes from the CPU cache first. N&B's font cache (sub_82BEB798) writes
 // each glyph between D3DLineTexture_LockRect and D3DArrayTexture_UnlockRect.
 void D3D_UnlockResource_hook(u32 resource, u32 /*base_address*/, u32 mip_address) {
   const u32 old = AtomicAddGuest(resource, ~0xFFu);  // -0x100
@@ -1713,7 +1713,7 @@ u32 AddRefResource(u32 resource) {
 
 } // namespace renut::gpu::native
 
-SD_RENUT_HOOK_RAW(sub_82BC2898) {  // D3DResource_Destroy
+SD_RENUT_HOOK_RAW(sub_82BDE208) {  // D3DResource_Destroy
   const u32 resource = ctx.r3.u32;
   ReleaseCommandBuffer(resource);
   render_thread::Queue([resource] {
@@ -1723,5 +1723,5 @@ SD_RENUT_HOOK_RAW(sub_82BC2898) {  // D3DResource_Destroy
     ReleaseGuestDeclarationLocked(resource);
   });
   ForgetInPlaceShader(resource);
-  __imp__sub_82BC2898(ctx, base);
+  __imp__sub_82BDE208(ctx, base);
 }

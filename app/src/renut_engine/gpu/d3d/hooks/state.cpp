@@ -564,144 +564,144 @@ void SdSetPixelShader_hook(u32 device_va, u32 shader_va) {
 }  // namespace
 
 // void D3DDevice_SetVertexShaderConstantF(D3DDevice*, UINT, const float*, UINT, UINT64)
-SD_RENUT_HOOK_RAW(sub_82BBEDD0) {
+SD_RENUT_HOOK_RAW(sub_82BDA740) {
   SetSdShaderConstantF(ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u64, false);
 }
 
 // void D3DDevice_SetPixelShaderConstantF(D3DDevice*, UINT, const float*, UINT, UINT64)
-SD_RENUT_HOOK_RAW(sub_82BBEEA8) {
+SD_RENUT_HOOK_RAW(sub_82BDA818) {
   SetSdShaderConstantF(ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u64, true);
 }
 
 // Track stack/in-place surface headers around native SetRenderTarget / SetDepthStencilSurface.
-SD_RENUT_HOOK_RAW(sub_82BBBD18) {  // D3D::SetRenderTarget (D3DDevice_SetRenderTarget 0x82BBC380 tails here)
+SD_RENUT_HOOK_RAW(sub_82BD7688) {  // D3D::SetRenderTarget (D3DDevice_SetRenderTarget 0x82BD7CF0 tails here)
   NoteSurfaceHeader(ctx.r5.u32);
-  __imp__sub_82BBBD18(ctx, base);
+  __imp__sub_82BD7688(ctx, base);
 }
 
-SD_RENUT_HOOK_RAW(sub_82BBC0A8) {  // D3DDevice_SetDepthStencilSurface
+SD_RENUT_HOOK_RAW(sub_82BD7A18) {  // D3DDevice_SetDepthStencilSurface
   NoteSurfaceHeader(ctx.r4.u32);
-  __imp__sub_82BBC0A8(ctx, base);
+  __imp__sub_82BD7A18(ctx, base);
 }
 
-SD_RENUT_HOOK(sub_82BBB4D8, D3DDevice_SetIndices_hook);            // D3DDevice_SetIndices
-SD_RENUT_HOOK(sub_82BBB3B8, D3DDevice_SetStreamSource_hook);       // D3DDevice_SetStreamSource
-SD_RENUT_HOOK(sub_82BBEFB8, SdSetPixelShader_hook);                // D3DDevice_SetPixelShader
-SD_RENUT_HOOK(sub_82BBF1C0, SdSetVertexShader_hook);               // D3DDevice_SetVertexShader
-SD_RENUT_HOOK(sub_82BC4390, SdSetTexture_hook);                    // D3DDevice_SetTexture
-SD_RENUT_HOOK(sub_82BBF3D8, D3DDevice_SetVertexDeclaration_hook);  // D3DDevice_SetVertexDeclaration
+SD_RENUT_HOOK(sub_82BD6E48, D3DDevice_SetIndices_hook);            // D3DDevice_SetIndices
+SD_RENUT_HOOK(sub_82BD6D28, D3DDevice_SetStreamSource_hook);       // D3DDevice_SetStreamSource
+SD_RENUT_HOOK(sub_82BDA928, SdSetPixelShader_hook);                // D3DDevice_SetPixelShader
+SD_RENUT_HOOK(sub_82BDAB30, SdSetVertexShader_hook);               // D3DDevice_SetVertexShader
+SD_RENUT_HOOK(sub_82BDFD00, SdSetTexture_hook);                    // D3DDevice_SetTexture
+SD_RENUT_HOOK(sub_82BDAD48, D3DDevice_SetVertexDeclaration_hook);  // D3DDevice_SetVertexDeclaration
 
-// Sleeping Dogs render state setters (kRenderStateTable = 0x82F56658, indices 10-100).
-SD_RENUT_HOOK(sub_82BB96F8, SetRenderStateHook<10>);   // D3DDevice_SetRenderState_ZEnable
-SD_RENUT_HOOK(sub_82BB9768, SetRenderStateHook<11>);   // D3DDevice_SetRenderState_ZFunc
-SD_RENUT_HOOK(sub_82BB9738, SetRenderStateHook<12>);   // D3DDevice_SetRenderState_ZWriteEnable
-SD_RENUT_HOOK(sub_82BB9000, SetRenderStateHook<13>);   // D3DDevice_SetRenderState_FillMode
-SD_RENUT_HOOK(sub_82BB8FD0, SetRenderStateHook<14>);   // D3DDevice_SetRenderState_CullMode
-SD_RENUT_HOOK(sub_82BB9068, SetRenderStateHook<15>);   // D3DDevice_SetRenderState_AlphaBlendEnable
-SD_RENUT_HOOK(sub_82BB93F8, SetRenderStateHook<16>);   // D3DDevice_SetRenderState_SeparateAlphaBlendEnable
-SD_RENUT_HOOK(sub_82BB9520, SetRenderStateHook<17>);   // D3DDevice_SetRenderState_BlendFactor
-SD_RENUT_HOOK(sub_82BB9188, SetRenderStateHook<18>);   // D3DDevice_SetRenderState_SrcBlend
-SD_RENUT_HOOK(sub_82BB9218, SetRenderStateHook<19>);   // D3DDevice_SetRenderState_DestBlend
-SD_RENUT_HOOK(sub_82BB90F8, SetRenderStateHook<20>);   // D3DDevice_SetRenderState_BlendOp
-SD_RENUT_HOOK(sub_82BB9318, SetRenderStateHook<21>);   // D3DDevice_SetRenderState_SrcBlendAlpha
-SD_RENUT_HOOK(sub_82BB9388, SetRenderStateHook<22>);   // D3DDevice_SetRenderState_DestBlendAlpha
-SD_RENUT_HOOK(sub_82BB92A8, SetRenderStateHook<23>);   // D3DDevice_SetRenderState_BlendOpAlpha
-SD_RENUT_HOOK(sub_82BB9030, SetRenderStateHook<24>);   // D3DDevice_SetRenderState_AlphaTestEnable
-SD_RENUT_HOOK(sub_82BB9490, SetRenderStateHook<25>);   // D3DDevice_SetRenderState_AlphaRef
-SD_RENUT_HOOK(sub_82BB94F0, SetRenderStateHook<26>);   // D3DDevice_SetRenderState_AlphaFunc
-SD_RENUT_HOOK(sub_82BB97A0, SetRenderStateHook<27>);   // D3DDevice_SetRenderState_StencilEnable
-SD_RENUT_HOOK(sub_82BB97E0, SetRenderStateHook<28>);   // D3DDevice_SetRenderState_TwoSidedStencilMode
-SD_RENUT_HOOK(sub_82BB9848, SetRenderStateHook<29>);   // D3DDevice_SetRenderState_StencilFail
-SD_RENUT_HOOK(sub_82BB9880, SetRenderStateHook<30>);   // D3DDevice_SetRenderState_StencilZFail
-SD_RENUT_HOOK(sub_82BB98B8, SetRenderStateHook<31>);   // D3DDevice_SetRenderState_StencilPass
-SD_RENUT_HOOK(sub_82BB9818, SetRenderStateHook<32>);   // D3DDevice_SetRenderState_StencilFunc
-SD_RENUT_HOOK(sub_82BB99B8, SetRenderStateHook<33>);   // D3DDevice_SetRenderState_StencilRef
-SD_RENUT_HOOK(sub_82BB99D8, SetRenderStateHook<34>);   // D3DDevice_SetRenderState_StencilMask
-SD_RENUT_HOOK(sub_82BB99F8, SetRenderStateHook<35>);   // D3DDevice_SetRenderState_StencilWriteMask
-SD_RENUT_HOOK(sub_82BB9918, SetRenderStateHook<36>);   // D3DDevice_SetRenderState_CCWStencilFail
-SD_RENUT_HOOK(sub_82BB9950, SetRenderStateHook<37>);   // D3DDevice_SetRenderState_CCWStencilZFail
-SD_RENUT_HOOK(sub_82BB9988, SetRenderStateHook<38>);   // D3DDevice_SetRenderState_CCWStencilPass
-SD_RENUT_HOOK(sub_82BB98E8, SetRenderStateHook<39>);   // D3DDevice_SetRenderState_CCWStencilFunc
-SD_RENUT_HOOK(sub_82BB9A18, SetRenderStateHook<40>);   // D3DDevice_SetRenderState_CCWStencilRef
-SD_RENUT_HOOK(sub_82BB9A38, SetRenderStateHook<41>);   // D3DDevice_SetRenderState_CCWStencilMask
-SD_RENUT_HOOK(sub_82BB9A58, SetRenderStateHook<42>);   // D3DDevice_SetRenderState_CCWStencilWriteMask
-SD_RENUT_HOOK(sub_82BB9A78, SetRenderStateHook<43>);   // D3DDevice_SetRenderState_ClipPlaneEnable
-SD_RENUT_HOOK(sub_82BB9DA8, SetRenderStateHook<44>);   // D3DDevice_SetRenderState_PointSize
-SD_RENUT_HOOK(sub_82BB9E00, SetRenderStateHook<45>);   // D3DDevice_SetRenderState_PointSizeMin
-SD_RENUT_HOOK(sub_82BB9D98, SetRenderStateHook<46>);   // D3DDevice_SetRenderState_PointSpriteEnable
-SD_RENUT_HOOK(sub_82BB9E50, SetRenderStateHook<47>);   // D3DDevice_SetRenderState_PointSizeMax
-SD_RENUT_HOOK(sub_82BB9C48, SetRenderStateHook<48>);   // D3DDevice_SetRenderState_MultiSampleAntiAlias
-SD_RENUT_HOOK(sub_82BB9C78, SetRenderStateHook<49>);   // D3DDevice_SetRenderState_MultiSampleMask
-SD_RENUT_HOOK(sub_82BBBBD8, SetRenderStateHook<50>);   // D3DDevice_SetRenderState_ScissorTestEnable
-SD_RENUT_HOOK(sub_82BB9AD8, SetRenderStateHook<51>);   // D3DDevice_SetRenderState_SlopeScaleDepthBias
-SD_RENUT_HOOK(sub_82BB9BA0, SetRenderStateHook<52>);   // D3DDevice_SetRenderState_DepthBias
-SD_RENUT_HOOK(sub_82BB9C98, SetRenderStateHook<53>);   // D3DDevice_SetRenderState_ColorWriteEnable
-SD_RENUT_HOOK(sub_82BB9CD8, SetRenderStateHook<54>);   // D3DDevice_SetRenderState_ColorWriteEnable1
-SD_RENUT_HOOK(sub_82BB9D18, SetRenderStateHook<55>);   // D3DDevice_SetRenderState_ColorWriteEnable2
-SD_RENUT_HOOK(sub_82BB9D58, SetRenderStateHook<56>);   // D3DDevice_SetRenderState_ColorWriteEnable3
-SD_RENUT_HOOK(sub_82BBA520, SetRenderStateHook<57>);   // D3DDevice_SetRenderState_TessellationMode
-SD_RENUT_HOOK(sub_82BBA4B0, SetRenderStateHook<58>);   // D3DDevice_SetRenderState_MinTessellationLevel
-SD_RENUT_HOOK(sub_82BBA4E8, SetRenderStateHook<59>);   // D3DDevice_SetRenderState_MaxTessellationLevel
-SD_RENUT_HOOK(sub_82BB9EA0, SetRenderStateHook<60>);   // D3DDevice_SetRenderState_Wrap0
-SD_RENUT_HOOK(sub_82BB9EC0, SetRenderStateHook<61>);   // D3DDevice_SetRenderState_Wrap1
-SD_RENUT_HOOK(sub_82BB9EE8, SetRenderStateHook<62>);   // D3DDevice_SetRenderState_Wrap2
-SD_RENUT_HOOK(sub_82BB9F10, SetRenderStateHook<63>);   // D3DDevice_SetRenderState_Wrap3
-SD_RENUT_HOOK(sub_82BB9F38, SetRenderStateHook<64>);   // D3DDevice_SetRenderState_Wrap4
-SD_RENUT_HOOK(sub_82BB9F60, SetRenderStateHook<65>);   // D3DDevice_SetRenderState_Wrap5
-SD_RENUT_HOOK(sub_82BB9F88, SetRenderStateHook<66>);   // D3DDevice_SetRenderState_Wrap6
-SD_RENUT_HOOK(sub_82BB9FB0, SetRenderStateHook<67>);   // D3DDevice_SetRenderState_Wrap7
-SD_RENUT_HOOK(sub_82BB9FD0, SetRenderStateHook<68>);   // D3DDevice_SetRenderState_Wrap8
-SD_RENUT_HOOK(sub_82BB9FF0, SetRenderStateHook<69>);   // D3DDevice_SetRenderState_Wrap9
-SD_RENUT_HOOK(sub_82BBA018, SetRenderStateHook<70>);   // D3DDevice_SetRenderState_Wrap10
-SD_RENUT_HOOK(sub_82BBA040, SetRenderStateHook<71>);   // D3DDevice_SetRenderState_Wrap11
-SD_RENUT_HOOK(sub_82BBA068, SetRenderStateHook<72>);   // D3DDevice_SetRenderState_Wrap12
-SD_RENUT_HOOK(sub_82BBA090, SetRenderStateHook<73>);   // D3DDevice_SetRenderState_Wrap13
-SD_RENUT_HOOK(sub_82BBA0B8, SetRenderStateHook<74>);   // D3DDevice_SetRenderState_Wrap14
-SD_RENUT_HOOK(sub_82BBA0E0, SetRenderStateHook<75>);   // D3DDevice_SetRenderState_Wrap15
-SD_RENUT_HOOK(sub_82BBA200, SetRenderStateHook<76>);   // D3DDevice_SetRenderState_ViewportEnable
-SD_RENUT_HOOK(sub_82BBA250, SetRenderStateHook<77>);   // D3DDevice_SetRenderState_HighPrecisionBlendEnable
-SD_RENUT_HOOK(sub_82BBA2E8, SetRenderStateHook<78>);   // D3DDevice_SetRenderState_HighPrecisionBlendEnable1
-SD_RENUT_HOOK(sub_82BBA380, SetRenderStateHook<79>);   // D3DDevice_SetRenderState_HighPrecisionBlendEnable2
-SD_RENUT_HOOK(sub_82BBA418, SetRenderStateHook<80>);   // D3DDevice_SetRenderState_HighPrecisionBlendEnable3
-SD_RENUT_HOOK(sub_82BBA558, SetRenderStateHook<81>);   // D3DDevice_SetRenderState_HalfPixelOffset
-SD_RENUT_HOOK(sub_82BBA590, SetRenderStateHook<82>);   // D3DDevice_SetRenderState_PrimitiveResetEnable
-SD_RENUT_HOOK(sub_82BBA5C0, SetRenderStateHook<83>);   // D3DDevice_SetRenderState_PrimitiveResetIndex
-SD_RENUT_HOOK(sub_82BBA5E8, SetRenderStateHook<84>);   // D3DDevice_SetRenderState_AlphaToMaskEnable
-SD_RENUT_HOOK(sub_82BBA618, SetRenderStateHook<85>);   // D3DDevice_SetRenderState_AlphaToMaskOffsets
-SD_RENUT_HOOK(sub_82BBA640, SetRenderStateHook<86>);   // D3DDevice_SetRenderState_GuardBand_X
-SD_RENUT_HOOK(sub_82BBA670, SetRenderStateHook<87>);   // D3DDevice_SetRenderState_GuardBand_Y
-SD_RENUT_HOOK(sub_82BBA6A0, SetRenderStateHook<88>);   // D3DDevice_SetRenderState_DiscardBand_X
-SD_RENUT_HOOK(sub_82BBA6C8, SetRenderStateHook<89>);   // D3DDevice_SetRenderState_DiscardBand_Y
-SD_RENUT_HOOK(sub_82BBA790, SetRenderStateHook<90>);   // D3DDevice_SetRenderState_HiStencilEnable
-SD_RENUT_HOOK(sub_82BBA7C0, SetRenderStateHook<91>);   // D3DDevice_SetRenderState_HiStencilWriteEnable
-SD_RENUT_HOOK(sub_82BBA7F0, SetRenderStateHook<92>);   // D3DDevice_SetRenderState_HiStencilFunc
-SD_RENUT_HOOK(sub_82BBA820, SetRenderStateHook<93>);   // D3DDevice_SetRenderState_HiStencilRef
-SD_RENUT_HOOK(sub_82BBA840, SetRenderStateHook<94>);   // D3DDevice_SetRenderState_PresentInterval
-SD_RENUT_HOOK(sub_82BBA850, SetRenderStateHook<95>);   // D3DDevice_SetRenderState_PresentImmediateThreshold
-SD_RENUT_HOOK(sub_82BBA6F8, SetRenderStateHook<96>);   // D3DDevice_SetRenderState_HiZEnable
-SD_RENUT_HOOK(sub_82BBA728, SetRenderStateHook<97>);   // D3DDevice_SetRenderState_HiZWriteEnable
-SD_RENUT_HOOK(sub_82BB9620, SetRenderStateHook<98>);   // D3DDevice_SetRenderState_LastPixel
-SD_RENUT_HOOK(sub_82BB9658, SetRenderStateHook<99>);   // D3DDevice_SetRenderState_LineWidth
-SD_RENUT_HOOK(sub_82BB96C8, SetRenderStateHook<100>);  // D3DDevice_SetRenderState_Buffer2Frames
+// Sleeping Dogs render state setters (kRenderStateTable = 0x82FCBB58, indices 10-100).
+SD_RENUT_HOOK(sub_82BD5068, SetRenderStateHook<10>);   // D3DDevice_SetRenderState_ZEnable
+SD_RENUT_HOOK(sub_82BD50D8, SetRenderStateHook<11>);   // D3DDevice_SetRenderState_ZFunc
+SD_RENUT_HOOK(sub_82BD50A8, SetRenderStateHook<12>);   // D3DDevice_SetRenderState_ZWriteEnable
+SD_RENUT_HOOK(sub_82BD4970, SetRenderStateHook<13>);   // D3DDevice_SetRenderState_FillMode
+SD_RENUT_HOOK(sub_82BD4940, SetRenderStateHook<14>);   // D3DDevice_SetRenderState_CullMode
+SD_RENUT_HOOK(sub_82BD49D8, SetRenderStateHook<15>);   // D3DDevice_SetRenderState_AlphaBlendEnable
+SD_RENUT_HOOK(sub_82BD4D68, SetRenderStateHook<16>);   // D3DDevice_SetRenderState_SeparateAlphaBlendEnable
+SD_RENUT_HOOK(sub_82BD4E90, SetRenderStateHook<17>);   // D3DDevice_SetRenderState_BlendFactor
+SD_RENUT_HOOK(sub_82BD4AF8, SetRenderStateHook<18>);   // D3DDevice_SetRenderState_SrcBlend
+SD_RENUT_HOOK(sub_82BD4B88, SetRenderStateHook<19>);   // D3DDevice_SetRenderState_DestBlend
+SD_RENUT_HOOK(sub_82BD4A68, SetRenderStateHook<20>);   // D3DDevice_SetRenderState_BlendOp
+SD_RENUT_HOOK(sub_82BD4C88, SetRenderStateHook<21>);   // D3DDevice_SetRenderState_SrcBlendAlpha
+SD_RENUT_HOOK(sub_82BD4CF8, SetRenderStateHook<22>);   // D3DDevice_SetRenderState_DestBlendAlpha
+SD_RENUT_HOOK(sub_82BD4C18, SetRenderStateHook<23>);   // D3DDevice_SetRenderState_BlendOpAlpha
+SD_RENUT_HOOK(sub_82BD49A0, SetRenderStateHook<24>);   // D3DDevice_SetRenderState_AlphaTestEnable
+SD_RENUT_HOOK(sub_82BD4E00, SetRenderStateHook<25>);   // D3DDevice_SetRenderState_AlphaRef
+SD_RENUT_HOOK(sub_82BD4E60, SetRenderStateHook<26>);   // D3DDevice_SetRenderState_AlphaFunc
+SD_RENUT_HOOK(sub_82BD5110, SetRenderStateHook<27>);   // D3DDevice_SetRenderState_StencilEnable
+SD_RENUT_HOOK(sub_82BD5150, SetRenderStateHook<28>);   // D3DDevice_SetRenderState_TwoSidedStencilMode
+SD_RENUT_HOOK(sub_82BD51B8, SetRenderStateHook<29>);   // D3DDevice_SetRenderState_StencilFail
+SD_RENUT_HOOK(sub_82BD51F0, SetRenderStateHook<30>);   // D3DDevice_SetRenderState_StencilZFail
+SD_RENUT_HOOK(sub_82BD5228, SetRenderStateHook<31>);   // D3DDevice_SetRenderState_StencilPass
+SD_RENUT_HOOK(sub_82BD5188, SetRenderStateHook<32>);   // D3DDevice_SetRenderState_StencilFunc
+SD_RENUT_HOOK(sub_82BD5328, SetRenderStateHook<33>);   // D3DDevice_SetRenderState_StencilRef
+SD_RENUT_HOOK(sub_82BD5348, SetRenderStateHook<34>);   // D3DDevice_SetRenderState_StencilMask
+SD_RENUT_HOOK(sub_82BD5368, SetRenderStateHook<35>);   // D3DDevice_SetRenderState_StencilWriteMask
+SD_RENUT_HOOK(sub_82BD5288, SetRenderStateHook<36>);   // D3DDevice_SetRenderState_CCWStencilFail
+SD_RENUT_HOOK(sub_82BD52C0, SetRenderStateHook<37>);   // D3DDevice_SetRenderState_CCWStencilZFail
+SD_RENUT_HOOK(sub_82BD52F8, SetRenderStateHook<38>);   // D3DDevice_SetRenderState_CCWStencilPass
+SD_RENUT_HOOK(sub_82BD5258, SetRenderStateHook<39>);   // D3DDevice_SetRenderState_CCWStencilFunc
+SD_RENUT_HOOK(sub_82BD5388, SetRenderStateHook<40>);   // D3DDevice_SetRenderState_CCWStencilRef
+SD_RENUT_HOOK(sub_82BD53A8, SetRenderStateHook<41>);   // D3DDevice_SetRenderState_CCWStencilMask
+SD_RENUT_HOOK(sub_82BD53C8, SetRenderStateHook<42>);   // D3DDevice_SetRenderState_CCWStencilWriteMask
+SD_RENUT_HOOK(sub_82BD53E8, SetRenderStateHook<43>);   // D3DDevice_SetRenderState_ClipPlaneEnable
+SD_RENUT_HOOK(sub_82BD5718, SetRenderStateHook<44>);   // D3DDevice_SetRenderState_PointSize
+SD_RENUT_HOOK(sub_82BD5770, SetRenderStateHook<45>);   // D3DDevice_SetRenderState_PointSizeMin
+SD_RENUT_HOOK(sub_82BD5708, SetRenderStateHook<46>);   // D3DDevice_SetRenderState_PointSpriteEnable
+SD_RENUT_HOOK(sub_82BD57C0, SetRenderStateHook<47>);   // D3DDevice_SetRenderState_PointSizeMax
+SD_RENUT_HOOK(sub_82BD55B8, SetRenderStateHook<48>);   // D3DDevice_SetRenderState_MultiSampleAntiAlias
+SD_RENUT_HOOK(sub_82BD55E8, SetRenderStateHook<49>);   // D3DDevice_SetRenderState_MultiSampleMask
+SD_RENUT_HOOK(sub_82BD7548, SetRenderStateHook<50>);   // D3DDevice_SetRenderState_ScissorTestEnable
+SD_RENUT_HOOK(sub_82BD5448, SetRenderStateHook<51>);   // D3DDevice_SetRenderState_SlopeScaleDepthBias
+SD_RENUT_HOOK(sub_82BD5510, SetRenderStateHook<52>);   // D3DDevice_SetRenderState_DepthBias
+SD_RENUT_HOOK(sub_82BD5608, SetRenderStateHook<53>);   // D3DDevice_SetRenderState_ColorWriteEnable
+SD_RENUT_HOOK(sub_82BD5648, SetRenderStateHook<54>);   // D3DDevice_SetRenderState_ColorWriteEnable1
+SD_RENUT_HOOK(sub_82BD5688, SetRenderStateHook<55>);   // D3DDevice_SetRenderState_ColorWriteEnable2
+SD_RENUT_HOOK(sub_82BD56C8, SetRenderStateHook<56>);   // D3DDevice_SetRenderState_ColorWriteEnable3
+SD_RENUT_HOOK(sub_82BD5E90, SetRenderStateHook<57>);   // D3DDevice_SetRenderState_TessellationMode
+SD_RENUT_HOOK(sub_82BD5E20, SetRenderStateHook<58>);   // D3DDevice_SetRenderState_MinTessellationLevel
+SD_RENUT_HOOK(sub_82BD5E58, SetRenderStateHook<59>);   // D3DDevice_SetRenderState_MaxTessellationLevel
+SD_RENUT_HOOK(sub_82BD5810, SetRenderStateHook<60>);   // D3DDevice_SetRenderState_Wrap0
+SD_RENUT_HOOK(sub_82BD5830, SetRenderStateHook<61>);   // D3DDevice_SetRenderState_Wrap1
+SD_RENUT_HOOK(sub_82BD5858, SetRenderStateHook<62>);   // D3DDevice_SetRenderState_Wrap2
+SD_RENUT_HOOK(sub_82BD5880, SetRenderStateHook<63>);   // D3DDevice_SetRenderState_Wrap3
+SD_RENUT_HOOK(sub_82BD58A8, SetRenderStateHook<64>);   // D3DDevice_SetRenderState_Wrap4
+SD_RENUT_HOOK(sub_82BD58D0, SetRenderStateHook<65>);   // D3DDevice_SetRenderState_Wrap5
+SD_RENUT_HOOK(sub_82BD58F8, SetRenderStateHook<66>);   // D3DDevice_SetRenderState_Wrap6
+SD_RENUT_HOOK(sub_82BD5920, SetRenderStateHook<67>);   // D3DDevice_SetRenderState_Wrap7
+SD_RENUT_HOOK(sub_82BD5940, SetRenderStateHook<68>);   // D3DDevice_SetRenderState_Wrap8
+SD_RENUT_HOOK(sub_82BD5960, SetRenderStateHook<69>);   // D3DDevice_SetRenderState_Wrap9
+SD_RENUT_HOOK(sub_82BD5988, SetRenderStateHook<70>);   // D3DDevice_SetRenderState_Wrap10
+SD_RENUT_HOOK(sub_82BD59B0, SetRenderStateHook<71>);   // D3DDevice_SetRenderState_Wrap11
+SD_RENUT_HOOK(sub_82BD59D8, SetRenderStateHook<72>);   // D3DDevice_SetRenderState_Wrap12
+SD_RENUT_HOOK(sub_82BD5A00, SetRenderStateHook<73>);   // D3DDevice_SetRenderState_Wrap13
+SD_RENUT_HOOK(sub_82BD5A28, SetRenderStateHook<74>);   // D3DDevice_SetRenderState_Wrap14
+SD_RENUT_HOOK(sub_82BD5A50, SetRenderStateHook<75>);   // D3DDevice_SetRenderState_Wrap15
+SD_RENUT_HOOK(sub_82BD5B70, SetRenderStateHook<76>);   // D3DDevice_SetRenderState_ViewportEnable
+SD_RENUT_HOOK(sub_82BD5BC0, SetRenderStateHook<77>);   // D3DDevice_SetRenderState_HighPrecisionBlendEnable
+SD_RENUT_HOOK(sub_82BD5C58, SetRenderStateHook<78>);   // D3DDevice_SetRenderState_HighPrecisionBlendEnable1
+SD_RENUT_HOOK(sub_82BD5CF0, SetRenderStateHook<79>);   // D3DDevice_SetRenderState_HighPrecisionBlendEnable2
+SD_RENUT_HOOK(sub_82BD5D88, SetRenderStateHook<80>);   // D3DDevice_SetRenderState_HighPrecisionBlendEnable3
+SD_RENUT_HOOK(sub_82BD5EC8, SetRenderStateHook<81>);   // D3DDevice_SetRenderState_HalfPixelOffset
+SD_RENUT_HOOK(sub_82BD5F00, SetRenderStateHook<82>);   // D3DDevice_SetRenderState_PrimitiveResetEnable
+SD_RENUT_HOOK(sub_82BD5F30, SetRenderStateHook<83>);   // D3DDevice_SetRenderState_PrimitiveResetIndex
+SD_RENUT_HOOK(sub_82BD5F58, SetRenderStateHook<84>);   // D3DDevice_SetRenderState_AlphaToMaskEnable
+SD_RENUT_HOOK(sub_82BD5F88, SetRenderStateHook<85>);   // D3DDevice_SetRenderState_AlphaToMaskOffsets
+SD_RENUT_HOOK(sub_82BD5FB0, SetRenderStateHook<86>);   // D3DDevice_SetRenderState_GuardBand_X
+SD_RENUT_HOOK(sub_82BD5FE0, SetRenderStateHook<87>);   // D3DDevice_SetRenderState_GuardBand_Y
+SD_RENUT_HOOK(sub_82BD6010, SetRenderStateHook<88>);   // D3DDevice_SetRenderState_DiscardBand_X
+SD_RENUT_HOOK(sub_82BD6038, SetRenderStateHook<89>);   // D3DDevice_SetRenderState_DiscardBand_Y
+SD_RENUT_HOOK(sub_82BD6100, SetRenderStateHook<90>);   // D3DDevice_SetRenderState_HiStencilEnable
+SD_RENUT_HOOK(sub_82BD6130, SetRenderStateHook<91>);   // D3DDevice_SetRenderState_HiStencilWriteEnable
+SD_RENUT_HOOK(sub_82BD6160, SetRenderStateHook<92>);   // D3DDevice_SetRenderState_HiStencilFunc
+SD_RENUT_HOOK(sub_82BD6190, SetRenderStateHook<93>);   // D3DDevice_SetRenderState_HiStencilRef
+SD_RENUT_HOOK(sub_82BD61B0, SetRenderStateHook<94>);   // D3DDevice_SetRenderState_PresentInterval
+SD_RENUT_HOOK(sub_82BD61C0, SetRenderStateHook<95>);   // D3DDevice_SetRenderState_PresentImmediateThreshold
+SD_RENUT_HOOK(sub_82BD6068, SetRenderStateHook<96>);   // D3DDevice_SetRenderState_HiZEnable
+SD_RENUT_HOOK(sub_82BD6098, SetRenderStateHook<97>);   // D3DDevice_SetRenderState_HiZWriteEnable
+SD_RENUT_HOOK(sub_82BD4F90, SetRenderStateHook<98>);   // D3DDevice_SetRenderState_LastPixel
+SD_RENUT_HOOK(sub_82BD4FC8, SetRenderStateHook<99>);   // D3DDevice_SetRenderState_LineWidth
+SD_RENUT_HOOK(sub_82BD5038, SetRenderStateHook<100>);  // D3DDevice_SetRenderState_Buffer2Frames
 
-// Sleeping Dogs sampler state setters (kSamplerStateTable = 0x82F56B18, indices 0-19).
-SD_RENUT_HOOK(sub_82BBAFE8, SetSamplerStateHook<0>);   // D3DDevice_SetSamplerState_AddressU
-SD_RENUT_HOOK(sub_82BBB038, SetSamplerStateHook<1>);   // D3DDevice_SetSamplerState_AddressV
-SD_RENUT_HOOK(sub_82BBB088, SetSamplerStateHook<2>);   // D3DDevice_SetSamplerState_AddressW
-SD_RENUT_HOOK(sub_82BBAF78, SetSamplerStateHook<3>);   // D3DDevice_SetSamplerState_BorderColor
-SD_RENUT_HOOK(sub_82BBAA18, SetSamplerStateHook<4>);   // D3DDevice_SetSamplerState_MagFilter
-SD_RENUT_HOOK(sub_82BBA870, SetSamplerStateHook<5>);   // D3DDevice_SetSamplerState_MinFilter
-SD_RENUT_HOOK(sub_82BBABB8, SetSamplerStateHook<6>);   // D3DDevice_SetSamplerState_MipFilter
-SD_RENUT_HOOK(sub_82BBADD8, SetSamplerStateHook<7>);   // D3DDevice_SetSamplerState_MipMapLodBias
-SD_RENUT_HOOK(sub_82BBAE78, SetSamplerStateHook<8>);   // D3DDevice_SetSamplerState_MaxMipLevel
-SD_RENUT_HOOK(sub_82BBACB8, SetSamplerStateHook<9>);   // D3DDevice_SetSamplerState_MaxAnisotropy
-SD_RENUT_HOOK(sub_82BBAB18, SetSamplerStateHook<10>);  // D3DDevice_SetSamplerState_MagFilterZ
-SD_RENUT_HOOK(sub_82BBA970, SetSamplerStateHook<11>);  // D3DDevice_SetSamplerState_MinFilterZ
-SD_RENUT_HOOK(sub_82BBAC10, SetSamplerStateHook<12>);  // D3DDevice_SetSamplerState_SeparateZFilterEnable
-SD_RENUT_HOOK(sub_82BBAEF8, SetSamplerStateHook<13>);  // D3DDevice_SetSamplerState_MinMipLevel
-SD_RENUT_HOOK(sub_82BBB0D8, SetSamplerStateHook<14>);  // D3DDevice_SetSamplerState_TrilinearThreshold
-SD_RENUT_HOOK(sub_82BBAD30, SetSamplerStateHook<15>);  // D3DDevice_SetSamplerState_AnisotropyBias
-SD_RENUT_HOOK(sub_82BBB130, SetSamplerStateHook<16>);  // D3DDevice_SetSamplerState_HGradientExpBias
-SD_RENUT_HOOK(sub_82BBB188, SetSamplerStateHook<17>);  // D3DDevice_SetSamplerState_VGradientExpBias
-SD_RENUT_HOOK(sub_82BBB1E0, SetSamplerStateHook<18>);  // D3DDevice_SetSamplerState_WhiteBorderColorW
-SD_RENUT_HOOK(sub_82BBB238, SetSamplerStateHook<19>);  // D3DDevice_SetSamplerState_PointBorderEnable
+// Sleeping Dogs sampler state setters (kSamplerStateTable = 0x82FCC018, indices 0-19).
+SD_RENUT_HOOK(sub_82BD6958, SetSamplerStateHook<0>);   // D3DDevice_SetSamplerState_AddressU
+SD_RENUT_HOOK(sub_82BD69A8, SetSamplerStateHook<1>);   // D3DDevice_SetSamplerState_AddressV
+SD_RENUT_HOOK(sub_82BD69F8, SetSamplerStateHook<2>);   // D3DDevice_SetSamplerState_AddressW
+SD_RENUT_HOOK(sub_82BD68E8, SetSamplerStateHook<3>);   // D3DDevice_SetSamplerState_BorderColor
+SD_RENUT_HOOK(sub_82BD6388, SetSamplerStateHook<4>);   // D3DDevice_SetSamplerState_MagFilter
+SD_RENUT_HOOK(sub_82BD61E0, SetSamplerStateHook<5>);   // D3DDevice_SetSamplerState_MinFilter
+SD_RENUT_HOOK(sub_82BD6528, SetSamplerStateHook<6>);   // D3DDevice_SetSamplerState_MipFilter
+SD_RENUT_HOOK(sub_82BD6748, SetSamplerStateHook<7>);   // D3DDevice_SetSamplerState_MipMapLodBias
+SD_RENUT_HOOK(sub_82BD67E8, SetSamplerStateHook<8>);   // D3DDevice_SetSamplerState_MaxMipLevel
+SD_RENUT_HOOK(sub_82BD6628, SetSamplerStateHook<9>);   // D3DDevice_SetSamplerState_MaxAnisotropy
+SD_RENUT_HOOK(sub_82BD6488, SetSamplerStateHook<10>);  // D3DDevice_SetSamplerState_MagFilterZ
+SD_RENUT_HOOK(sub_82BD62E0, SetSamplerStateHook<11>);  // D3DDevice_SetSamplerState_MinFilterZ
+SD_RENUT_HOOK(sub_82BD6580, SetSamplerStateHook<12>);  // D3DDevice_SetSamplerState_SeparateZFilterEnable
+SD_RENUT_HOOK(sub_82BD6868, SetSamplerStateHook<13>);  // D3DDevice_SetSamplerState_MinMipLevel
+SD_RENUT_HOOK(sub_82BD6A48, SetSamplerStateHook<14>);  // D3DDevice_SetSamplerState_TrilinearThreshold
+SD_RENUT_HOOK(sub_82BD66A0, SetSamplerStateHook<15>);  // D3DDevice_SetSamplerState_AnisotropyBias
+SD_RENUT_HOOK(sub_82BD6AA0, SetSamplerStateHook<16>);  // D3DDevice_SetSamplerState_HGradientExpBias
+SD_RENUT_HOOK(sub_82BD6AF8, SetSamplerStateHook<17>);  // D3DDevice_SetSamplerState_VGradientExpBias
+SD_RENUT_HOOK(sub_82BD6B50, SetSamplerStateHook<18>);  // D3DDevice_SetSamplerState_WhiteBorderColorW
+SD_RENUT_HOOK(sub_82BD6BA8, SetSamplerStateHook<19>);  // D3DDevice_SetSamplerState_PointBorderEnable

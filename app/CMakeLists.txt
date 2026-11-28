@@ -199,7 +199,8 @@ set(RENUT_SOURCES
     src/sleeping_dogs_graphics.cpp
     src/game_menu.cpp  # blur-nx (2026-11-18): the game menu (A+B+X+Y+L+R on the Switch, F8 on the PC)
     src/blur_small_alloc.cpp  # blur-nx (2026-11-17, #220; port 151): small C++ allocations per thread (Switch; 32 MB)
-    # Sleeping Dogs: DLC packages in the "dlc" folder next to the NRO mounted in place at start.
+    # Sleeping Dogs: startup splash, Update/DLC installer, and in-place DLC registry.
+    src/sd_startup_overlay.cpp
     src/renut_engine/dlc_install.cpp
 	src/renut_engine/FPS.cpp
     # CPU/GPU profiler ported from UnleashedRecomp-NX (see src/profiler/profiler.h).
@@ -281,8 +282,12 @@ add_custom_target(renut_build_stamp
     BYPRODUCTS "${RENUT_BUILD_STAMP_DIR}/build_stamp.h"
     VERBATIM)
 add_dependencies(renut renut_build_stamp)
-target_include_directories(renut PRIVATE "${RENUT_BUILD_STAMP_DIR}")
+target_include_directories(renut PRIVATE "${RENUT_BUILD_STAMP_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
 set_source_files_properties(src/build_stamp.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/sd_assets_paths.h"
+     "#pragma once\n#define SD_STARTUP_PNG_PATH \"${CMAKE_CURRENT_SOURCE_DIR}/assets/startup.png\"\n#define SD_INSTALLER_JPG_PATH \"${CMAKE_CURRENT_SOURCE_DIR}/assets/installer.jpg\"\n")
+set_source_files_properties(src/sd_startup_overlay.cpp PROPERTIES
+    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/startup.png;${CMAKE_CURRENT_SOURCE_DIR}/assets/installer.jpg")
 
 # GPU_PLUGINS stages the emulated-GPU backend (rexgpu-xenos.dll) next to the exe.
 # It is only used when the gpu_plugin cvar is "xenos"; empty means no GPU at all

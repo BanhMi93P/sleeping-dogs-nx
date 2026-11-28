@@ -1253,24 +1253,24 @@ void RegisterGuestDeclaration(u32 declaration_va,
 } // namespace
 
 // void XGRegisterVertexShader(D3DVertexShader*, void *pPhysicalPart)
-SD_RENUT_HOOK_RAW(sub_82BBF8E8) {
+SD_RENUT_HOOK_RAW(sub_82BDB258) {
   const u32 shader = ctx.r3.u32, physical = ctx.r4.u32;
-  __imp__sub_82BBF8E8(ctx, base);
+  __imp__sub_82BDB258(ctx, base);
   RegisterGuestShader(shader, physical, false);
 }
 
 // void XGRegisterPixelShader(D3DPixelShader*, void *pPhysicalPart)
-SD_RENUT_HOOK_RAW(sub_82BBEF80) {
+SD_RENUT_HOOK_RAW(sub_82BDA8F0) {
   const u32 shader = ctx.r3.u32, physical = ctx.r4.u32;
-  __imp__sub_82BBEF80(ctx, base);
+  __imp__sub_82BDA8F0(ctx, base);
   RegisterGuestShader(shader, physical, true);
 }
 
 // D3DVertexDeclaration *D3DDevice_CreateVertexDeclaration(const
 // D3DVERTEXELEMENT9*)
-SD_RENUT_HOOK_RAW(sub_82BBF4E0) {
+SD_RENUT_HOOK_RAW(sub_82BDAE50) {
   const u32 elements_va = ctx.r3.u32;
-  __imp__sub_82BBF4E0(ctx, base);
+  __imp__sub_82BDAE50(ctx, base);
   const u32 declaration = ctx.r3.u32;
   if (const auto *elements =
           declaration ? GuestPtr<const GuestVertexElement>(elements_va)

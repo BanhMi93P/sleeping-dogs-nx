@@ -1,4 +1,4 @@
-// Sleeping_Dogs-nx (Base 0.0.0.12): Live graphics, shadow resolution/distance/cascades, FOV, draw distance,
+// Sleeping_Dogs-nx (TU1 0.0.1.12): Live graphics, shadow resolution/distance/cascades, FOV, draw distance,
 // pedestrian/traffic density, post-FX toggles, and + / - menu rows.
 // ALL options default to 100% pixel-identical stock Xbox 360 output.
 
@@ -87,25 +87,25 @@ inline void StoreBeF32(uint8_t* base, uint32_t va, float val) {
 inline uint8_t LoadU8(const uint8_t* base, uint32_t va) { return base[va]; }
 inline void StoreU8(uint8_t* base, uint32_t va, uint8_t val) { base[va] = val; }
 
-// Verified Base 0.0.0.12 guest virtual addresses.
-constexpr uint32_t kVaRenderContextPtr = 0x82F69E78u;
+// Verified TU1 0.0.1.12 guest virtual addresses.
+constexpr uint32_t kVaRenderContextPtr = 0x82FDF378u;
 constexpr uint32_t kOffRenderCtxSsaoEnable = 0xEDu;
 constexpr uint32_t kOffRenderCtxSsaoWeight = 0xF0u;
 constexpr uint32_t kOffRenderCtxBuiltinAA = 0x114u;
 
-constexpr uint32_t kVaShadowCascadeDist0 = 0x82F37750u;  // 8.0f
-constexpr uint32_t kVaShadowCascadeDist1 = 0x82F37754u;  // 24.0f
-constexpr uint32_t kVaShadowCascadeDist2 = 0x82F37758u;  // 80.0f
-constexpr uint32_t kVaFarClipPlane = 0x82F375E8u;        // 4200.0f
-constexpr uint32_t kVaSectionVisDist0 = 0x82F39178u;     // 65.0f
-constexpr uint32_t kVaSectionVisDist1 = 0x82F3917Cu;     // 7.0f
-constexpr uint32_t kVaSectionVisDist2 = 0x82F39180u;     // 25.0f
-constexpr uint32_t kVaPedDensityMult = 0x82F328E4u;      // 1.0f
-constexpr uint32_t kVaMaxTrafficCarsEff = 0x8300E01Cu;   // 22 (0 before traffic init)
-constexpr uint32_t kVaMaxParkedCars = 0x82F3BFE0u;       // 15
-constexpr uint32_t kVaSkyOcclusionEnable = 0x82F375F7u;  // u8 1
-constexpr uint32_t kVaPlanarReflEnable = 0x82F375F5u;    // u8 1
-constexpr uint32_t kVaEnvMapUpdateEnable = 0x82F3764Au;  // u8 1
+constexpr uint32_t kVaShadowCascadeDist0 = 0x82FACA54u;  // 8.0f
+constexpr uint32_t kVaShadowCascadeDist1 = 0x82FACA58u;  // 24.0f
+constexpr uint32_t kVaShadowCascadeDist2 = 0x82FACA5Cu;  // 80.0f
+constexpr uint32_t kVaFarClipPlane = 0x82FAC8E8u;        // 4200.0f
+constexpr uint32_t kVaSectionVisDist0 = 0x82FAE478u;     // 65.0f
+constexpr uint32_t kVaSectionVisDist1 = 0x82FAE47Cu;     // 7.0f
+constexpr uint32_t kVaSectionVisDist2 = 0x82FAE480u;     // 25.0f
+constexpr uint32_t kVaPedDensityMult = 0x82FA5D04u;      // 1.0f
+constexpr uint32_t kVaMaxTrafficCarsEff = 0x83086B68u;   // 22 (0 before traffic init)
+constexpr uint32_t kVaMaxParkedCars = 0x83086B10u;       // 15
+constexpr uint32_t kVaSkyOcclusionEnable = 0x82FAC8F7u;  // u8 1
+constexpr uint32_t kVaPlanarReflEnable = 0x82FAC8F5u;    // u8 1
+constexpr uint32_t kVaEnvMapUpdateEnable = 0x82FAC94Au;  // u8 1
 
 inline bool IsValidGuestHeapPtr(uint32_t va) { return va >= 0x00010000u && va < 0xE0000000u; }
 
@@ -186,19 +186,19 @@ inline double ApplyFovOffsetRad(double stock_rad) {
 // ---- Guest Hooks (REX_HOOK_RAW) ----------------------------------------------------------------------------------
 
 // 1. Sun shadow cascades count
-REX_EXTERN(__imp__sub_822D1048);
-REX_HOOK_RAW(sub_822D1048) {
+REX_EXTERN(__imp__sub_822E1168);
+REX_HOOK_RAW(sub_822E1168) {
   SyncSleepingDogsGraphicsGlobals(base);
-  __imp__sub_822D1048(ctx, base);
+  __imp__sub_822E1168(ctx, base);
   const int cap = std::clamp(int(REXCVAR_GET(sd_shadow_cascades)), 0, 3);
   if (cap < 3 && ctx.r3.u64 > uint64_t(cap))
     ctx.r3.u64 = uint64_t(cap);
 }
 
 // 2. On-foot FollowCameraComponent::GetFov (preserves cutscenes & zoom)
-REX_EXTERN(__imp__sub_822C33B8);
-REX_HOOK_RAW(sub_822C33B8) {
-  __imp__sub_822C33B8(ctx, base);
+REX_EXTERN(__imp__sub_822D3458);
+REX_HOOK_RAW(sub_822D3458) {
+  __imp__sub_822D3458(ctx, base);
   const int off = REXCVAR_GET(sd_fov_offset);
   if (off == 0)
     return;
@@ -209,35 +209,35 @@ REX_HOOK_RAW(sub_822C33B8) {
 }
 
 // 3. Driving ChaseCameraComponent::GetFov
-REX_EXTERN(__imp__sub_822DF238);
-REX_HOOK_RAW(sub_822DF238) {
-  __imp__sub_822DF238(ctx, base);
+REX_EXTERN(__imp__sub_822EF228);
+REX_HOOK_RAW(sub_822EF228) {
+  __imp__sub_822EF228(ctx, base);
   ctx.f1.f64 = ApplyFovOffsetRad(ctx.f1.f64);
 }
 
 // 4. Mission/script traffic density setter (multiplies requested scale by user multiplier)
-REX_EXTERN(__imp__sub_8283BFB8);
-REX_HOOK_RAW(sub_8283BFB8) {
+REX_EXTERN(__imp__sub_82853060);
+REX_HOOK_RAW(sub_82853060) {
   const int pct = std::clamp(int(REXCVAR_GET(sd_traffic_density)), 0, 100);
   if (pct != 100)
     ctx.f1.f64 *= double(pct) / 100.0;
-  __imp__sub_8283BFB8(ctx, base);
+  __imp__sub_82853060(ctx, base);
 }
 
 // 5. Motion blur pass skip
-REX_EXTERN(__imp__sub_822B94F0);
-REX_HOOK_RAW(sub_822B94F0) {
+REX_EXTERN(__imp__sub_822C9558);
+REX_HOOK_RAW(sub_822C9558) {
   if (!REXCVAR_GET(sd_motion_blur))
     return;
-  __imp__sub_822B94F0(ctx, base);
+  __imp__sub_822C9558(ctx, base);
 }
 
 // 6. Depth of field copy hook (preserves mDofMaterial at +0; only zeroes +20 nearBlur & +28 farBlur)
-REX_EXTERN(__imp__sub_822E7A20);
-REX_HOOK_RAW(sub_822E7A20) {
+REX_EXTERN(__imp__sub_822F7A10);
+REX_HOOK_RAW(sub_822F7A10) {
   const uint32_t dst = ctx.r3.u32;
   SyncSleepingDogsGraphicsGlobals(base);
-  __imp__sub_822E7A20(ctx, base);
+  __imp__sub_822F7A10(ctx, base);
   if (!REXCVAR_GET(sd_dof) && IsValidGuestHeapPtr(dst)) {
     StoreBeF32(base, dst + 20u, 0.0f);
     StoreBeF32(base, dst + 28u, 0.0f);
@@ -245,19 +245,19 @@ REX_HOOK_RAW(sub_822E7A20) {
 }
 
 // 7. Directional light shafts skip
-REX_EXTERN(__imp__sub_826EBC68);
-REX_HOOK_RAW(sub_826EBC68) {
+REX_EXTERN(__imp__sub_826FA400);
+REX_HOOK_RAW(sub_826FA400) {
   if (!REXCVAR_GET(sd_light_shafts))
     return;
-  __imp__sub_826EBC68(ctx, base);
+  __imp__sub_826FA400(ctx, base);
 }
 
 // 8. Spotlight light shafts skip
-REX_EXTERN(__imp__sub_822E9490);
-REX_HOOK_RAW(sub_822E9490) {
+REX_EXTERN(__imp__sub_822F9480);
+REX_HOOK_RAW(sub_822F9480) {
   if (!REXCVAR_GET(sd_light_shafts))
     return;
-  __imp__sub_822E9490(ctx, base);
+  __imp__sub_822F9480(ctx, base);
 }
 
 // ---- + / - Settings / Debug Menu Rows ----------------------------------------------------------------------------

@@ -31,7 +31,7 @@
 REXCVAR_DEFINE_STRING(renut_dlc_folder, "dlc", "SleepingDogs/DLC",
     "Folder of DLC packages (Xbox Live content files) reNut mounts when the game starts, relative to "
     "Sleeping_Dogs-nx's folder.");
-REXCVAR_DEFINE_BOOL(dlc_enabled, false, "SleepingDogs/DLC",
+REXCVAR_DEFINE_BOOL(dlc_enabled, true, "SleepingDogs/DLC",
     "Enable DLC packages placed in renut_dlc_folder (dlc/).")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 

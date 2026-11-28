@@ -20,10 +20,10 @@ user_language = 1
 license_mask = 4294967295
 
 # Enable DLC packages placed in dlc/.
-dlc_enabled = false
+dlc_enabled = true
 
-# On-screen FPS counter & 2-window Profiler HUD (toggleable live in + / - menu).
-banjo_show_fps = false
+# On-screen FPS counter (toggleable live in + / - menu).
+banjo_show_fps = true
 banjo_show_profiler = false
 
 # Log verbosity ("warn" recommended for play to avoid SD I/O stutters; "info" for diagnostics).
@@ -40,8 +40,8 @@ sasrt_gpu_diag_profile_vs = false
 sasrt_deko3d_diag_barriers = false
 banjo_deko3d_log_misses = false
 
-# Face buttons by position (Xbox layout: bottom = A). false = by Switch letter.
-input_xbox_layout = true
+# Face buttons by position (Xbox layout: bottom = A). false = by Switch letter (A<->B, X<->Y swapped).
+input_xbox_layout = false
 input_joycon_sideways = false
 input_joycon_sideways_stick = false
 input_menu_combo = "PLUS+MINUS"
