@@ -28,7 +28,7 @@ API, **deko3d**, via Renut's renderer (from [reNut](https://github.com/masterspi
 
 ## How to install
 
-1. Download **`sleeping-dogs-nx-v1.0.4.zip`** from
+1. Download **`sleeping-dogs-nx-v1.0.5.zip`** from
    [Releases](https://github.com/BanhMi93P/sleeping-dogs-nx/releases) and extract it to the root of your Switch SD card
    (`sdmc:/`), creating `sdmc:/switch/Sleeping_Dogs-nx/`.
 2. Copy your unpacked Xbox 360 base game files (`default.xex`, `Data/`, `.big`/`.bix`/`.bik`/`.pck`, etc.) into
@@ -44,7 +44,7 @@ Your `Sleeping_Dogs-nx` folder on the SD card should look like this:
   Sleeping_Dogs-nx.nro
   Sleeping_Dogs-nx.toml       (player & runtime configuration)
   deko3d_glsl.bin             (19,423 pre-translated deko3d GLSL shaders)
-  deko3d_shaders.bin          (7,817 precompiled Maxwell DKSH shader variants)
+  deko3d_shaders.bin          (8,335 precompiled Maxwell DKSH shader variants)
   deko3d_shaders.bin.idx      (BDKI index for deko3d_shaders.bin)
   game/                       (unpacked files from your Xbox 360 disc; game_root/ also supported)
     default.xex               (0.0.0.12)
@@ -61,7 +61,7 @@ Your `Sleeping_Dogs-nx` folder on the SD card should look like this:
 
 > [!TIP]
 > The release package ships with an offline shader cache covering **19,423** translated Xenos shaders (`deko3d_glsl.bin`)
-> and **7,817** precompiled Maxwell GPU DKSH variants (`deko3d_shaders.bin` + `deko3d_shaders.bin.idx`), reducing
+> and **8,335** precompiled Maxwell GPU DKSH variants (`deko3d_shaders.bin` + `deko3d_shaders.bin.idx`), reducing
 > first-run shader compilation stutter. Any additional shader variant compiled during gameplay is saved automatically to
 > `deko3d_shaders.bin` on the SD card.
 
@@ -97,12 +97,12 @@ Use the tables below to verify that your release files and Xbox 360 inputs match
 
 | File | Size | SHA-256 | MD5 |
 | --- | --- | --- | --- |
-| `sleeping-dogs-nx-v1.0.4.zip` | `91,703,551 B` (`87.46 MiB`) | `13ddcf6106d393bb1b87de4ff09066889cfe21cac5f997c0cfb6c010a683b230` | `6adbf103a4539ffda9043ad4b24cb086` |
-| `Sleeping_Dogs-nx.nro` | `102,506,624 B` (`97.76 MiB`) | `31ef3b173b899efbafe62837cd0370ac4f292de066a70a026437df4354cf767f` | `4c9f8fa3ee61c5f9fc094878e4623891` |
-| `Sleeping_Dogs-nx.toml` | `3,082 B` | `1f2aa57bfb717dfb830792830238be9d0de9f6ea626ecbe7c6da05d840612082` | `24145bcc79280a1d73bb226f2bbff758` |
-| `deko3d_glsl.bin` | `35,505,264 B` (`33.86 MiB`) | `bca3d45c5d09d13f56b7292abd617bb5d61081347320297e69d7a1545814a7cf` | `61833ba5d9418c34f24c065a625cc399` |
-| `deko3d_shaders.bin` | `38,737,540 B` (`36.94 MiB`) | `8d7a988f4e7b4cc0fe722d8d6469c1cb2c6367ef96ac26692bbf461bce7642c9` | `243ee826bf58acfce77eba2a8c9ad2a3` |
-| `deko3d_shaders.bin.idx` | `125,152 B` (`0.12 MiB`) | `23a9e35f33ba22480c871f13d05b0b4bc04cec6cfe156a0d1c4510c76dfe2ebe` | `7c363641e32e4e016fa7a3ca6d3e93d2` |
+| `sleeping-dogs-nx-v1.0.5.zip` | `92,956,462 B` (`88.65 MiB`) | `d7f1a687b5b0e6c9fbf07e03e0736ac91cc453813457a3c7487606e793210af0` | `a71bffd8547d51f5e627401bbb89d33f` |
+| `Sleeping_Dogs-nx.nro` | `102,535,296 B` (`97.79 MiB`) | `577f58129e7d0f6ba7bb02a42df620f273e55dc5206bcec5d6ff5c66b734b649` | `bf917ce01723b661a7b8321c3f32ec4c` |
+| `Sleeping_Dogs-nx.toml` | `3,185 B` | `380fc8aba4fbb70444502f35b453fc5ad12d928f85ba586a6a141e07022ba8b6` | `7c9c0dbf4b10a636e8c13466fea2f3a1` |
+| `deko3d_glsl.bin` | `35,505,120 B` (`33.86 MiB`) | `c9b9ae2f18475b40c94f971edd2888c7c4998bda5e4399cf84152e1b0e90b049` | `a9518de899d78ee95e1886ca107f840a` |
+| `deko3d_shaders.bin` | `42,332,876 B` (`40.37 MiB`) | `8358b536b38951d1c075a8cbede05a51ba558d5d540216d2d2a02f3836ec7fc1` | `d220b07d51ca19a3cb646537697325d2` |
+| `deko3d_shaders.bin.idx` | `133,440 B` (`0.13 MiB`) | `4b5b7b6632abc407bfc181f2cbfa0f6a3bc37c1242add899fdf50d0f7bca376c` | `5d7c53873b94a89ab8843bc300f28ed5` |
 
 </div>
 
@@ -185,20 +185,23 @@ Press **`+` and `−` together** at any time during gameplay (or use touch navig
 - **Navigation:** `D-Pad / Left Stick` = Select option, `Left / Right` or `A / B` = Change value, `L / R` = Switch tabs (`Settings`, `Achievements`, `P1–P4 Controls`), `+` = Save & Close.
 - **Available In-Game Options:**
   - **Display & Scaling:** `Handheld Resolution` / `Docked Resolution` (`480p`–`720p`), `Dynamic Resolution`, `MSAA`, `SMAA`, `Framerate Cap` (`Off`, `30`, `40`, `45`, `60`), `Show FPS` (`banjo_show_fps`).
-  - **Shadow & Camera Controls:** `Env Shadow Resolution` (`0.5x`–`1.33x`), `Char/NPC Shadow Resolution` (`0.5x`–`1.33x`), `Shadow Cascades` (`Off` / `1` / `2` / `3`), `Shadow Distance` (`25%`–`150%`), `Field of View Offset` (`-15` to `+30 deg`), `Draw Distance` (`35%`–`150%`).
+  - **Shadow & Camera Controls:** `Env Shadow Resolution` (`0.25x`–`1.33x`), `Char/NPC Shadow Resolution` (`0.25x`–`1.33x`), `Shadow Cascades` (`Off` / `1` / `2` / `3`), `Shadow Distance` (`25%`–`150%`), `Field of View Offset` (`-15` to `+30 deg`), `Draw Distance` (`35%`–`150%`).
   - **World & Post-FX:** `Pedestrian Density` (`0%`–`125%`), `Traffic Density` (`0%`–`100%`), `SSAO`, `Sky Occlusion`, `Planar Reflections`, `Realtime EnvMap Updates`, `Light Shafts`, `Motion Blur`, `Depth of Field`, `Built-in FXAA`, `Hardware sRGB`, `Anisotropy Cap`, `Handheld GPU Boost`.
 
 <details>
-<summary><b>Default Release Settings in <code>Sleeping_Dogs-nx.toml</code></b></summary>
+<summary><b>Default Release Settings in <code>Sleeping_Dogs-nx.toml</code> (v1.0.5)</b></summary>
 
 | Setting | Release Default | Description |
 | --- | --- | --- |
-| `banjo_renut_render_height_handheld` / `docked` | `720` (built-in) | Native 720p internal rendering |
+| `msaa_level` / `banjo_renut_smaa` | `1` / `true` | SMAA post-process anti-aliasing enabled, hardware MSAA off |
+| `banjo_renut_render_height_handheld` / `docked` | `720` | Native 720p internal rendering (`banjo_renut_dynamic_resolution_handheld = false`) |
 | `renut_vsync` / `frame_cap` | `false` / `"Off"` | Avoids 60 Hz 2-vblank (`33.3 ms`) quantization on Switch `nvflinger` |
-| `sd_shadow_cascades` | `2` | Directional sun shadow cascades (live adjustable up to `3`) |
-| `sd_env_shadow_scale` / `sd_char_shadow_scale` | `"0.67x"` | Balanced shadow map resolution (adjustable to `"1.0x"` stock) |
-| `sd_ssao` / `sd_sky_occlusion` / `sd_planar_reflections` | `false` | Heavy Switch GPU passes tuned off by default (toggleable live) |
-| `sd_envmap_updates` / `sd_motion_blur` | `false` | Dynamic cubemap updates & motion blur off for higher FPS |
+| `sd_shadow_cascades` / `sd_shadow_distance` | `2` / `25` | Balanced 2 sun shadow cascades at `25%` range (live adjustable up to `3` / `150%`) |
+| `sd_env_shadow_scale` / `sd_char_shadow_scale` | `"0.5x"` | Half-resolution shadow maps (`0.25x`–`1.33x` adjustable live on Switch) |
+| `sd_ssao` / `sd_sky_occlusion` / `sd_planar_reflections` | `true` | Ambient occlusion, sky occlusion, and wet-road planar reflections enabled |
+| `sd_envmap_updates` / `sd_light_shafts` / `sd_dof` / `sd_builtin_fxaa` | `true` | Real-time cubemaps, god rays, depth of field, and built-in FXAA enabled |
+| `sd_motion_blur` | `false` | Motion blur disabled by default for cleaner visuals |
+| `sd_draw_distance` / `sd_ped_density` / `sd_traffic_density` | `50` / `50` / `50` | Balanced `50%` draw distance, pedestrian, and traffic density |
 | `sasrt_dedicated_targets` | `false` | Pooled render targets (eliminates world-entry `dkMemBlockCreate` stutters) |
 | `dlc_enabled` | `true` | Enables installed DLC packages (`DLC.xml` + `DLC2.xml`) |
 | `input_xbox_layout` | `false` | Printed Nintendo Switch button labels (`A↔B, X↔Y`) |
@@ -211,27 +214,37 @@ Press **`+` and `−` together** at any time during gameplay (or use touch navig
 
 ## Performance, Clocks & Recommended Overclock
 
-Measured directly on Nintendo Switch hardware (`v1.0.2`, open-world Hong Kong gameplay):
+> [!IMPORTANT]
+> **Recommended Overclock for Stable Gameplay (`v1.0.5` Default `Sleeping_Dogs-nx.toml` Preset):**
+> - **CPU:** **`1428 MHz`**
+> - **GPU:** **`460 MHz`**
+> - **RAM:** **`1330 MHz`**
+
+Benchmark reference measured directly on Nintendo Switch hardware (`v1.0.2`, open-world Hong Kong gameplay):
 
 <div align="center">
 
 | Profile / Preset | Clock Speeds (`CPU / GPU / RAM`) | Measured Performance | Notes |
 | --- | --- | --- | --- |
-| **Default Release 720p (`v1.0.2`)** *(2 cascades, `0.67x` shadows, heavy post-FX off)* | **Light CPU OC (`1224 / 460.8 / 1331.2 MHz`)** | **`~31.4 FPS` avg** (`31.6 FPS` steady, **`37.6 FPS` peak**) | **`+39%` vs `v1.0.1`** (`22.6 FPS` → `31.4 FPS`, `0/s` ObjectTable contention) |
+| **Recommended Stable Profile (`v1.0.5` Default `Sleeping_Dogs-nx.toml`)** *(720p SMAA, 2 cascades @ `25%`, `0.5x` shadows, `50%` world density)* | **`CPU 1428 MHz` / `GPU 460 MHz` / `RAM 1330 MHz`** | **Stable smooth gameplay** | Recommended everyday `sys-clk` / `Horizon OC` clocks |
+| **Reference `v1.0.2` Light CPU OC** *(2 cascades, `0.67x` shadows, heavy post-FX off)* | **`1224 / 460.8 / 1331.2 MHz`** | **`~31.4 FPS` avg** (`31.6 FPS` steady, **`37.6 FPS` peak**) | **`+39%` vs `v1.0.1`** (`22.6 FPS` → `31.4 FPS`, `0/s` ObjectTable contention) |
 | **Full Stock Xbox 360 720p** *(SSAO, Planar Refl, 3 cascades, `1.0x` shadows)* | **Stock Handheld (`1020 / 460.8 [APM] / 1331.2 MHz`)** | **~18–22 FPS** | Heavy GPU + CPU stock preset |
 | **Balanced Stock Clocks** *(switch to `540p`, `0.5x` shadows, `1` cascade via `+` + `−`)* | **Stock Handheld (`1020 / 460.8 [APM] / 1331.2 MHz`)** | **~30+ FPS smooth** | No overclock required |
-| **Recommended OC — Stable 30 FPS (Default 720p)** | **`CPU 1428–1581 MHz` / `GPU 460.8–537.6 MHz` / `RAM 1600 MHz`** | **Stable locked 30 FPS** | Optional `frame_cap = "30"` for flat `33.3 ms` frame pacing |
-| **Recommended OC — Stable 30 FPS (Full Stock 720p Quality)** | **`CPU 1581–1785 MHz` / `GPU 614.4–768 MHz` / `RAM 1600+ MHz`** | **Stable 30 FPS** with SSAO & Planar Reflections ON | Recommended docked or on charger |
+| **Full Stock Xbox 360 720p Quality (Heavy OC)** | **`CPU 1581–1785 MHz` / `GPU 614.4–768 MHz` / `RAM 1600+ MHz`** | **Stable 30 FPS** with full `100%` density & `1.0x` shadows | Recommended docked or on charger |
 
 </div>
 
-- **Recommended `sys-clk` / `Horizon OC` sweet spot for handheld play:** **`CPU 1224 MHz`** now averages **`~31.4 FPS`** in `v1.0.2`, and overclocking **CPU to `1428 MHz`** (optionally up to `1581 MHz`, `GPU 460.8–537.6 MHz`, `RAM 1600 MHz`) keeps `30 FPS` locked even in heavy scenes.
-- You can also tune `Draw Distance`, `Pedestrian Density`, `Traffic Density`, `Shadow Cascades`, and post-FX toggles live via the **`+` + `−`** menu.
+- **Recommended `sys-clk` / `Horizon OC` clocks for stable play:** **`CPU 1428 MHz` / `GPU 460 MHz` / `RAM 1330 MHz`** paired with the default `v1.0.5` `Sleeping_Dogs-nx.toml` preset (`frame_cap = "30"` optional for flat `33.3 ms` frame pacing).
+- You can also tune `Draw Distance`, `Pedestrian Density`, `Traffic Density`, `Shadow Cascades`, `Shadow Resolution` (`0.25x`–`1.33x`), and post-FX toggles live via the **`+` + `−`** menu.
 
 > [!NOTE]
-> **Known Issues & Notes (`v1.0.4`):**
-> - **Fixed in `v1.0.4`:** Environment/building shadows (`XenosRecomp` masked vector/scalar export fix), Dynamic Resolution random black stripes (`SCALE_CHAIN_RE`), stock Xbox 360 graphics defaults, and Switch post-cutscene event/audio sync races (`PosixCondition<Event>` + `sd_audio_pitch` + `AK::BankManager`).
-> - **Opening Chase Scene:** The opening chase sequence at the start of the game is very heavy and FPS will temporarily drop into the **20s (`2x FPS`)** before recovering during regular gameplay. Overclocking **CPU to `1428 MHz`** is recommended for smoother play.
+> **What's New & Notes (`v1.0.5`):**
+> - **Vehicle Chase Visibility Fix (`"DON'T LOSE YOUR TARGET"`):** Replaced the unimplemented Xbox 360 D3D occlusion query coroutine (`_async_is_target_occluded` / `sub_82726F48`) with a Switch-only 5-point camera silhouette async Havok raycast batch (`sleeping_dogs_chase_occlusion.h`, layer `18`). Prevents false failure countdowns while trailing targets behind traffic at ~80 m while still counting down when the target goes behind solid buildings/walls.
+> - **Random Freeze & Deadlock Fixes:** Bounded critical-section stale waits (`xeEnterCriticalSection`), added Horizon yield/sleep backoff in `ObjectTable::ScopedTableWriteLock`, pinned `RumbleSender` off Core `0` onto Core `2`, and tuned `XThread` / `HavokWorker` thread priorities (`0x3A`) and backoff exemptions.
+> - **Dynamic Resolution Texture Flicker Fix:** Included active `RenderScale` ratios in `DrawStateLocked` / `ComputeViewport` viewport keys and `SamplerSlotLocked` / `SamplerCacheKey` LOD keys on `deko3d`, stopping ground/road texture flickering when Dynamic Resolution scales dynamically.
+> - **Shadow Resolution Scaling Fix (`0.25x`–`1.33x`):** Accepted `D3DFMT_D24FS8` shadow maps in `ClassifyShadowMap`, added `0.25x (Very Low)` scale support (`SCALE_CHAIN_RE` + `+` + `−` menu), and updated the `deko3d_glsl.bin` / `deko3d_shaders.bin` (`uam110-sw8-bnx5`) caches.
+> - **Audio DSP & Fog NaN Safety:** Added Xbox 360 `vexptefp128` underflow/overflow handling and near-zero `sqrt` clamping (`switch_vexptefp.h`) for atmospheric fog (`sub_82700BE0`) and Wwise DSP (`sub_82AC3C48`, `sub_82AC2180`) to prevent NaN-induced audio dropouts.
+> - **Opening Chase Scene:** The opening chase sequence at the start of the game is heavier than open-world free roam; running the recommended clocks (`1428 MHz CPU / 460 MHz GPU / 1330 MHz RAM`) is advised for smoother play.
 
 > [!CAUTION]
 > Overclocking pushes the console beyond stock specifications and you do so at your own risk. Monitor temperatures and keep backups before changing system clocks.
@@ -247,7 +260,7 @@ Community guides:
 
 - **Static recompilation, not emulation.** [ReXGlue](https://github.com/rexglue/rexglue-sdk) translates PowerPC functions from `default.xex` + TU1 `default.xexp` (`0.0.1.12`) to C++, compiled to AArch64 with LTO, **759** localized in-place hot copies (`app/src/cpu/hot/localized_bulk.txt`), **249** functions placed in `.text.hot`, **19** hand-written ARM64 NEON/native kernels (`app/src/cpu/hot/banjo_hand_natives.h`): `XDK memcpy/memset/exp`, 3D atmospheric fog LUT (`sub_82700BE0`), Hi-Z software rasterizer (`sub_82870D58`), frustum & Hi-Z culler (`sub_8233EB80`), AABB frustum/LOD projection (`sub_822730E8`), tile culler (`sub_82704B70`), transform hierarchy (`sub_8226D480`), 40-bit quaternion unpacker (`sub_828AD3A0`), QCMP LZSS decompressor (`sub_8231D750`), Wwise Vorbis IMDCT/overlap-add/pitch/Huffman (`sub_82B3F3F8`, `sub_82B40278`, `sub_82B0F300`, `sub_82B43B40`), and 3 chunked vertex skinning variants (`sub_826F72A0`, `sub_826F7B88`, `sub_82335880`), paired with lock-free atomic `ObjectTable`/`WaitAny` and `BaseHeap::QueryProtect` paths, NaN-safe audio downmix, and Horizon futex sync.
 - **Native deko3d Xenos renderer.** Xbox 360 D3D9 command streams run natively on the Switch Maxwell GPU via Renut's renderer and [plume](https://github.com/renderbag/plume)'s deko3d backend, featuring `RG11B10` EDRAM HDR, EDRAM depth restore & multi-mip resolves, shadow depth-strip handover, `tex2Dbias` LOD fixes, pooled render targets (`sasrt_dedicated_targets = false`), and GPU/CPU skinning VB coherency tracking.
-- **Precompiled shader cache.** **19,423** translated GLSL shaders (`deko3d_glsl.bin`) and **7,817** precompiled Maxwell DKSH binaries (`deko3d_shaders.bin` + `.idx`) prevent gameplay shader-compilation hitches.
+- **Precompiled shader cache.** **19,423** translated GLSL shaders (`deko3d_glsl.bin`) and **8,335** precompiled Maxwell DKSH binaries (`deko3d_shaders.bin` + `.idx`) prevent gameplay shader-compilation hitches.
 - **Built-in Switch UX.** 3-second embedded startup splash (`startup.png`), automatic raw STFS Title Update (`tu0000000c_00000000`) & 26-DLC installer (`installer.jpg`, `sd_startup_overlay.cpp`) with automatic raw-file cleanup, UTF-8 NACP metadata, printed Switch A/B/X/Y mapping, and live `+` + `−` settings menu (`sleeping_dogs_graphics.cpp`).
 
 ---
