@@ -19,6 +19,8 @@
 #include <string>
 #include <vector>
 
+#include "sleeping_dogs_chase_occlusion.h"
+
 // ---- Guest-tunable CVars (default = 100% stock Xbox 360)
 // ---------------------------------------------------------
 
@@ -384,6 +386,26 @@ void RegisterSleepingDogsMenuRows() {
             false);
 
     // Shadow controls (Env & Char separated, default 100% stock)
+#if defined(__SWITCH__)
+    add_row("Env Shadow Resolution", "sd_env_shadow_scale", false, false,
+            {{"0.25x (Very Low)", "0.25x", "\"0.25x\""},
+             {"0.5x (Low)", "0.5x", "\"0.5x\""},
+             {"0.67x (Medium)", "0.67x", "\"0.67x\""},
+             {"1.0x (Stock)", "1.0x", "\"1.0x\""},
+             {"1.33x (High)", "1.33x", "\"1.33x\""}},
+            3,
+            "Sun cascade shadow map resolution (960x960 at Stock). Lower saves "
+            "Switch GPU time.");
+    add_row("Char/NPC Shadow Resolution", "sd_char_shadow_scale", false, false,
+            {{"0.25x (Very Low)", "0.25x", "\"0.25x\""},
+             {"0.5x (Low)", "0.5x", "\"0.5x\""},
+             {"0.67x (Medium)", "0.67x", "\"0.67x\""},
+             {"1.0x (Stock)", "1.0x", "\"1.0x\""},
+             {"1.33x (High)", "1.33x", "\"1.33x\""}},
+            3,
+            "Character/NPC & spot shadow map resolution (768x768 at Stock). "
+            "Lower saves Switch GPU time.");
+#else
     add_row("Env Shadow Resolution", "sd_env_shadow_scale", false, true,
             {{"0.5x (Low)", "0.5x", "\"0.5x\""},
              {"0.67x (Medium)", "0.67x", "\"0.67x\""},
@@ -400,6 +422,7 @@ void RegisterSleepingDogsMenuRows() {
             2,
             "Character/NPC & spot shadow map resolution (768x768 at Stock). "
             "Lower saves Switch GPU time.");
+#endif
     add_row(
         "Shadow Cascades", "sd_shadow_cascades", false, false,
         {{"Off", "0", "0"},

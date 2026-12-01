@@ -3871,8 +3871,13 @@ ViewportState ComputeViewport(const GuestDevice &device, const Targets &t) {
   key[19] = t.guest_width;
   key[20] = t.guest_height;
   key[21] = t.scale.code;
+#if defined(PLUME_DEKO3D)
+  key[22] = RenderScale::kNumerators[t.scale.code];
+  key[23] = RenderScale::kDenominators[t.scale.code];
+#else
   key[22] = 0;
   key[23] = 0;
+#endif
   static u32 last_key[24];
   static ViewportState last;
   static bool valid = false;
@@ -13063,6 +13068,9 @@ struct ViewportReuse {
 
   u32 width = 0, height = 0, guest_width = 0, guest_height = 0, scale = 0,
       predication = 0;
+#if defined(PLUME_DEKO3D)
+  u32 scale_num = 0, scale_den = 0;
+#endif
   size_t tiles = 0;
   ViewportState viewport;
 };
@@ -17520,6 +17528,10 @@ bool DrawStateLocked(const u8 *device_state, const DrawCall &call,
       g_viewport_reuse.guest_width == targets.guest_width &&
       g_viewport_reuse.guest_height == targets.guest_height &&
       g_viewport_reuse.scale == targets.scale.code &&
+#if defined(PLUME_DEKO3D)
+      g_viewport_reuse.scale_num == RenderScale::kNumerators[targets.scale.code] &&
+      g_viewport_reuse.scale_den == RenderScale::kDenominators[targets.scale.code] &&
+#endif
       g_viewport_reuse.tiles == g_tiles.size() &&
       g_viewport_reuse.predication == g_replay_predication;
   if (targets_reuse_on)
@@ -17546,6 +17558,10 @@ bool DrawStateLocked(const u8 *device_state, const DrawCall &call,
     g_viewport_reuse.guest_width = targets.guest_width;
     g_viewport_reuse.guest_height = targets.guest_height;
     g_viewport_reuse.scale = targets.scale.code;
+#if defined(PLUME_DEKO3D)
+    g_viewport_reuse.scale_num = RenderScale::kNumerators[targets.scale.code];
+    g_viewport_reuse.scale_den = RenderScale::kDenominators[targets.scale.code];
+#endif
     g_viewport_reuse.tiles = g_tiles.size();
     g_viewport_reuse.predication = g_replay_predication;
     g_viewport_reuse.viewport = viewport;

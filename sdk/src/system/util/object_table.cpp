@@ -11,6 +11,10 @@
 
 #include <algorithm>
 #include <cstring>
+#include <thread>
+#if defined(__SWITCH__)
+#include <switch.h>
+#endif
 
 #include <rex/cvar.h>
 #include <rex/logging.h>
@@ -60,9 +64,21 @@ struct ObjectTable::ScopedTableWriteLock {
   explicit ScopedTableWriteLock(ObjectTable &o) : ot(o), lock(o.table_mutex_) {
     ot.writer_active_.store(1u, std::memory_order_seq_cst);
     for (uint32_t i = 0; i < kReaderStripes; ++i) {
+      uint32_t spins = 0;
       while (ot.reader_stripes_[i].count.load(std::memory_order_seq_cst) !=
              0u) {
-        CpuRelax();
+        if (spins < 256u) {
+          CpuRelax();
+        } else {
+#if defined(__SWITCH__)
+          // Switch Horizon does not timeslice priorities < 0x3C: sleep briefly after
+          // yielding so a preempted reader inside LookupObject can drain its stripe.
+          svcSleepThread(spins < 1024u ? 0LL : 100000LL);
+#else
+          std::this_thread::yield();
+#endif
+        }
+        ++spins;
       }
     }
   }

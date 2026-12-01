@@ -507,7 +507,13 @@ static void xeEnterCriticalSection(X_RTL_CRITICAL_SECTION* cs, uint32_t cur_thre
                                         __ATOMIC_RELAXED)) {
           break;
         }
-        RexSwitchWaitIfEqual(signal_word, 0u, -1);
+        if (expected == 0u) {
+          RexSwitchWaitIfEqual(signal_word, 0u, -1);
+        } else {
+          // Non-binary signal_state (e.g., stale or racing header write): block briefly on the
+          // observed word rather than tight-spinning forever when expected != 0.
+          RexSwitchWaitIfEqual(signal_word, expected, 1000000LL);
+        }
       }
     } else {
       xeKeWaitForSingleObject(reinterpret_cast<void*>(cs), 8, 0, 0, nullptr);

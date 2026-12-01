@@ -109,7 +109,26 @@ REXCVAR_DEFINE_INT32(sasrt_resolve_remake_carry, 1, "SASRT/Graphics",
     .range(0, 2)
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 uint64_t g_resolve_carried = 0, g_resolve_carry_failed = 0;
+#if defined(PLUME_DEKO3D)
+struct SamplerCacheKey {
+  uint64_t desc_bits = 0;
+  uint32_t lod_num = 0;
+  uint32_t lod_den = 0;
+  bool operator==(const SamplerCacheKey &) const = default;
+};
+struct SamplerCacheKeyHash {
+  size_t operator()(const SamplerCacheKey &k) const noexcept {
+    uint64_t h = k.desc_bits ^ (uint64_t(k.lod_num) << 32) ^ uint64_t(k.lod_den);
+    h ^= h >> 30;
+    h *= 0xbf58476d1ce4e5b9ULL;
+    h ^= h >> 27;
+    return size_t(h);
+  }
+};
+std::unordered_map<SamplerCacheKey, uint32_t, SamplerCacheKeyHash> g_samplers;  // sampler key -> slot
+#else
 std::unordered_map<uint64_t, uint32_t> g_samplers;  // sampler key -> slot
+#endif
 std::vector<std::unique_ptr<plume::RenderSampler>> g_sampler_objects;
 uint64_t g_frame = 1;
 
@@ -2782,6 +2801,10 @@ uint32_t SamplerSlotLocked(const TextureFetch &fetch, RenderScale lod_scale) {
     bool valid = false;
     u32 words[4] = {};
     RenderScale lod_scale;
+#if defined(PLUME_DEKO3D)
+    uint32_t lod_num = 1;
+    uint32_t lod_den = 1;
+#endif
     uint32_t min_anisotropy = 1;
     // sasrt-nx (2026-11-11, port 75; its formats batch, row 38: renut_float32_point_filter): the format is not in the
     // words
@@ -2793,15 +2816,31 @@ uint32_t SamplerSlotLocked(const TextureFetch &fetch, RenderScale lod_scale) {
   const u32 words[4] = {fetch.dword[0], fetch.dword[3], fetch.dword[4], fetch.dword[5]};
   // sasrt-nx (2026-11-11, port 75; its formats batch, row 38)
   const bool f32_point = banjo::renut_gpu::Float32PointFilterOn() && IsFloat32TextureFormat(fetch.Format());
+#if defined(PLUME_DEKO3D)
+  const uint32_t lod_num = RenderScale::kNumerators[lod_scale.code];
+  const uint32_t lod_den = RenderScale::kDenominators[lod_scale.code];
+  Memo &entry = memo[(words[0] * 0x9E3779B1u ^ words[1] * 0x85EBCA6Bu ^ words[2] * 0xC2B2AE35u ^
+                      words[3] ^ lod_scale.code * 0x27D4EB2Fu ^ lod_num * 0x165667B1u ^
+                      lod_den * 0x9E3779B1u ^ (f32_point ? 0x5BD1E995u : 0u)) >> 24];
+  if (entry.valid && entry.lod_scale == lod_scale && entry.lod_num == lod_num && entry.lod_den == lod_den &&
+      entry.min_anisotropy == min_anisotropy && entry.f32_point == f32_point &&
+      std::memcmp(entry.words, words, sizeof(words)) == 0)
+    return entry.slot;
+#else
   Memo &entry = memo[(words[0] * 0x9E3779B1u ^ words[1] * 0x85EBCA6Bu ^ words[2] * 0xC2B2AE35u ^
                       words[3] ^ lod_scale.code * 0x27D4EB2Fu ^ (f32_point ? 0x5BD1E995u : 0u)) >> 24];
   if (entry.valid && entry.lod_scale == lod_scale && entry.min_anisotropy == min_anisotropy &&
       entry.f32_point == f32_point && std::memcmp(entry.words, words, sizeof(words)) == 0)
     return entry.slot;
+#endif
   const uint32_t slot = SamplerSlotUncached(fetch, lod_scale);
   entry.valid = true;
   std::memcpy(entry.words, words, sizeof(words));
   entry.lod_scale = lod_scale;
+#if defined(PLUME_DEKO3D)
+  entry.lod_num = lod_num;
+  entry.lod_den = lod_den;
+#endif
   entry.min_anisotropy = min_anisotropy;
   entry.f32_point = f32_point;  // sasrt-nx (2026-11-11, port 75; its formats batch, row 38)
   entry.slot = slot;
@@ -2918,13 +2957,23 @@ uint32_t SamplerSlotUncached(const TextureFetch &fetch, RenderScale lod_scale) {
     break;
   }
 
-  uint64_t key = uint64_t(desc.addressU) | uint64_t(desc.addressV) << 4 |
-                 uint64_t(desc.addressW) << 8 | uint64_t(desc.magFilter) << 12 |
-                 uint64_t(desc.minFilter) << 14 | uint64_t(desc.mipmapMode) << 16 |
-                 uint64_t(desc.maxAnisotropy) << 18 | uint64_t(fetch.MinMipLevel()) << 24 |
-                 uint64_t(fetch.MaxMipLevel()) << 28 | uint64_t(fetch.MipFilter()) << 32 |
-                 uint64_t(uint32_t(fetch.LodBias()) & 0x3FF) << 34 | uint64_t(desc.borderColor) << 44 |
-                 uint64_t(lod_scale.code) << 48;
+  uint64_t desc_bits = uint64_t(desc.addressU) | uint64_t(desc.addressV) << 4 |
+                       uint64_t(desc.addressW) << 8 | uint64_t(desc.magFilter) << 12 |
+                       uint64_t(desc.minFilter) << 14 | uint64_t(desc.mipmapMode) << 16 |
+                       uint64_t(desc.maxAnisotropy) << 18 | uint64_t(fetch.MinMipLevel()) << 24 |
+                       uint64_t(fetch.MaxMipLevel()) << 28 | uint64_t(fetch.MipFilter()) << 32 |
+                       uint64_t(uint32_t(fetch.LodBias()) & 0x3FF) << 34 | uint64_t(desc.borderColor) << 44 |
+                       uint64_t(lod_scale.code) << 48;
+#if defined(PLUME_DEKO3D)
+  const bool scaled_lod = lod_scale.Factor() > 1.0f;
+  const SamplerCacheKey key{
+      desc_bits,
+      scaled_lod ? RenderScale::kNumerators[lod_scale.code] : 0u,
+      scaled_lod ? RenderScale::kDenominators[lod_scale.code] : 0u,
+  };
+#else
+  const uint64_t key = desc_bits;
+#endif
   auto it = g_samplers.find(key);
   if (it != g_samplers.end())
     return it->second;

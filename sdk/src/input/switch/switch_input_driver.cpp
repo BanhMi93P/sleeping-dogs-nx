@@ -508,7 +508,10 @@ class RumbleSender {
         // process may use (0x3C was refused: the second run fell back to the game thread); the process's default
         // core, a 32 KiB stack; never joined (the sender lives as long as the process). It sleeps in its condition
         // variable or in the HID request, so it takes little of the game threads' time slices.
-        Result rc = threadCreate(&thread_, &RumbleSender::Entry, this, nullptr, 0x8000, 0x3B, -2);
+        // Keep RumbleSender off Core 0 (where Main XThread runs unpreempted at 0x38, mask 0x1).
+        Result rc = threadCreate(&thread_, &RumbleSender::Entry, this, nullptr, 0x8000, 0x3B, 2);
+        if (R_FAILED(rc))
+          rc = threadCreate(&thread_, &RumbleSender::Entry, this, nullptr, 0x8000, 0x3B, -2);
         if (R_SUCCEEDED(rc)) rc = threadStart(&thread_);
         if (R_FAILED(rc)) {
           failed_start_ = true;

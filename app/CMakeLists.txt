@@ -1000,7 +1000,7 @@ if(REXGLUE_PLATFORM_SWITCH)
     rexglue_switch_add_nro(renut
         NAME "${RENUT_GAME_NAME}"
         AUTHOR "Bánh Mì"
-        VERSION "1.0.4"
+        VERSION "1.0.5"
         ${RENUT_ICON_ARG})
 endif()
 

@@ -63,6 +63,9 @@
 // The generated code's macros and helpers: the copies are made of generated
 // statements.
 #include "renut_pch.h"
+#if defined(__SWITCH__)
+#include <rex/ppc/switch_vexptefp.h>
+#endif
 
 // banjo-nx (2026-10-19): whether the generated code marks the store cards
 // (tools/store_cards.py ran and REX_STORE_CARDS_OFF is not set): Renut proves

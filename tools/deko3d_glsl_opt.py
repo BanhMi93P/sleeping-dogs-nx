@@ -243,7 +243,7 @@ def pass_alpha(text):
 # pass: scale1 — every texture and target at the console's resolution
 
 SCALE_CHAIN_RE = re.compile(
-    r'\((\w+) == 1u\) \? 0\.666666686534881591796875 : \(\(\1 == 2u\) \? 1\.5 : \(\(\1 == 3u\) \? 2\.0 : '
+    r'\((\w+) == 1u\) \? 0\.666666686534881591796875 : \(\(\1 == 2u\) \? 1\.5 : \(\(\1 == 3u\) \? (?:2\.0|0\.25) : '
     r'\(\(\1 == 4u\) \? 3\.0 : \(\(\1 == 5u\) \? (?:4\.0|0\.5) : \(\(\1 == 6u\) \? 6\.0 : '
     r'\(\(\1 == 7u\) \? 1\.33333337306976318359375 : 1\.0\)\)\)\)\)\)')
 SCALE_CODE_RE = re.compile(r'^(\s*uint (_\d+) = )\(([^;]*?) >> 26u\) & 7u;$', re.M)
@@ -274,9 +274,10 @@ SCALE_FACTOR_6 = '(float(g_UboShared.v[84u].w >> 16u) / 720.0)'
 
 
 def pass_scalecodes(text):
-    """Codes 4, 5 and 6 of every scale chain: handheld (height/720), half-res (0.5x) and docked (height/720)."""
+    """Codes 3, 4, 5 and 6 of every scale chain: 0.25x, handheld (height/720), half-res (0.5x) and docked (height/720)."""
     def chain(m):
         s = m.group(0)
+        s = s.replace(f'(({m.group(1)} == 3u) ? 2.0 :', f'(({m.group(1)} == 3u) ? 0.25 :')
         s = s.replace(f'(({m.group(1)} == 4u) ? 3.0 :', f'(({m.group(1)} == 4u) ? {SCALE_FACTOR_4} :')
         s = s.replace(f'(({m.group(1)} == 5u) ? 4.0 :', f'(({m.group(1)} == 5u) ? 0.5 :')
         s = s.replace(f'(({m.group(1)} == 6u) ? 6.0 :', f'(({m.group(1)} == 6u) ? {SCALE_FACTOR_6} :')

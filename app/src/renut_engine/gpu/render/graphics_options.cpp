@@ -20,13 +20,21 @@ REXCVAR_DEFINE_STRING(renut_shadow_resolution, "Resolution", "Nuts&Bolts/Graphic
 
 REXCVAR_DEFINE_STRING(sd_env_shadow_scale, "1.0x", "SleepingDogs/Graphics",
                       "Environment/Sun shadow map resolution scale (CascadeTarget 960x960): "
-                      "0.5x, 0.67x, 1.0x (Stock Xbox 360), 1.33x.")
+                      "0.25x, 0.5x, 0.67x, 1.0x (Stock Xbox 360), 1.33x.")
+#if defined(PLUME_DEKO3D)
+    .allowed({"0.25x", "0.5x", "0.67x", "1.0x", "1.33x"});
+#else
     .allowed({"0.5x", "0.67x", "1.0x", "1.33x"});
+#endif
 
 REXCVAR_DEFINE_STRING(sd_char_shadow_scale, "1.0x", "SleepingDogs/Graphics",
                       "Character/NPC & spot shadow map resolution scale (SingleShadowTarget 768x768): "
-                      "0.5x, 0.67x, 1.0x (Stock Xbox 360), 1.33x.")
+                      "0.25x, 0.5x, 0.67x, 1.0x (Stock Xbox 360), 1.33x.")
+#if defined(PLUME_DEKO3D)
+    .allowed({"0.25x", "0.5x", "0.67x", "1.0x", "1.33x"});
+#else
     .allowed({"0.5x", "0.67x", "1.0x", "1.33x"});
+#endif
 
 REXCVAR_DEFINE_STRING(renut_ambient_occlusion, "Half", "Nuts&Bolts/Graphics",
                       "Ambient occlusion (SSAO) resolution: Half the screen's, as on the console, "
@@ -130,9 +138,11 @@ namespace renut::gpu {
 
 namespace {
 
-// D3DFORMAT low bits of D3DFMT_D24S8 (the shadow maps; the scene's depth is
-// D24FS8).
+// D3DFORMAT low bits of D3DFMT_D24S8 (and D3DFMT_D24FS8 on Switch shadow passes).
 constexpr u32 kFormatD24S8 = 22;
+#if defined(PLUME_DEKO3D)
+constexpr u32 kFormatD24FS8 = 23;
+#endif
 // The SSAO targets' EDRAM base (sub_8232E488).
 constexpr u32 kAmbientOcclusionEdramBase = 1864;
 // The game's screen height (widescreen.h).
@@ -143,7 +153,12 @@ enum class ShadowKind { kNone, kEnv, kChar, kGeneric };
 ShadowKind ClassifyShadowMap(const d3d::SurfaceDesc &desc, u32 width, u32 height) {
   if (width != height)
     return ShadowKind::kNone;
+#if defined(PLUME_DEKO3D)
+  const u32 fmt = u32(desc.Format) & 0x3F;
+  if (fmt == kFormatD24S8 || fmt == kFormatD24FS8) {
+#else
   if ((u32(desc.Format) & 0x3F) == kFormatD24S8) {
+#endif
     if (width == 960)
       return ShadowKind::kEnv;
     if (width == 768)
@@ -200,7 +215,12 @@ Latched g_latched;
 
 RenderScale ParseSdShadowScale(const std::string &value) {
   RenderScale out;
-  if (value == "0.5x") {
+  if (value == "0.25x") {
+#if defined(PLUME_DEKO3D)
+    RenderScale::SetRatio(3, 1, 4);
+    out.code = 3;
+#endif
+  } else if (value == "0.5x") {
 #if defined(PLUME_DEKO3D)
     RenderScale::SetRatio(5, 1, 2);
     out.code = 5;
