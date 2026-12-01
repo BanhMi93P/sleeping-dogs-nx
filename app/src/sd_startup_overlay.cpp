@@ -27,7 +27,7 @@
 #include "renut_engine/gpu/overlay/overlay_drawer.h"
 #include "sd_assets_paths.h"
 
-#if defined(__GNUC__) || defined(__clang__)
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
 __asm__(".section .rodata\n"
         ".balign 16\n"
         ".global g_sd_startup_png_start\n"

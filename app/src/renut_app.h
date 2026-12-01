@@ -96,7 +96,10 @@ public:
 #if defined(SLEEPING_DOGS_BUILTIN_CONFIG)
     return kSleepingDogsBuiltInConfig;
 #else
-    return "sasrt_renut_depth_restore = true\n";
+    return "sasrt_renut_depth_restore = true\n"
+           "fullscreen = false\n"
+           "window_width = 1280\n"
+           "window_height = 720\n";
 #endif
   }
   // Without a Sleeping_Dogs-nx.toml next to the NRO, the player's default one
@@ -402,6 +405,9 @@ public:
                                        : (paths.game_data_root / "Update"),
           paths.game_data_root.empty() ? std::filesystem::path()
                                        : (paths.game_data_root / "update"),
+          paths.game_data_root.empty()
+              ? std::filesystem::path()
+              : (paths.game_data_root.parent_path() / "dlc-update" / "update"),
 #if REX_PLATFORM_SWITCH
           std::filesystem::path("/switch/Sleeping_Dogs-nx/Update"),
           std::filesystem::path("/switch/Sleeping_Dogs-nx/update"),

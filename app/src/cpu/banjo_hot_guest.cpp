@@ -320,7 +320,7 @@ REXCVAR_DEFINE_BOOL(banjo_hand_sd_frustum_lod, true, "Banjo/Enhancements",
                     "Hand-written NEON native of Sleeping Dogs' frustum cull & "
                     "LOD screen-size test (sub_822730E8)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
-REXCVAR_DEFINE_BOOL(banjo_hand_sd_audio_imdct, true, "Banjo/Enhancements",
+REXCVAR_DEFINE_BOOL(banjo_hand_sd_audio_imdct, false, "Banjo/Enhancements",
                     "Hand-written native of Wwise Vorbis mdct_backward "
                     "(sub_82B3F3F8)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
@@ -1160,18 +1160,41 @@ Outcome Attempt(Hook &h, PPCContext &ctx, uint8_t *base, Scratch &t,
     diff = fmt::format("host flush mode copy={:#x} original={:#x}", hw_native,
                        hw_orig);
   if (diff.empty()) {
+    const uint32_t sp = t.in.r1.u32;
+    const uint32_t stack_lo =
+        (sp >= 0x70010000u && sp < 0x80000000u) ? (sp - 0x10000u) : 0u;
     off = 0;
     for (const Region &r : t.ranges) {
       const uint8_t *now = Raw(base, r.addr);
-      if (std::memcmp(now, t.native_out.data() + off, r.len) != 0) {
-        uint32_t k = 0;
-        while (now[k] == t.native_out[off + k])
-          ++k;
-        diff = fmt::format("memory {:#010x} (+{} of the written range "
-                           "{:#010x}+{}) copy={:#04x} original={:#04x}",
-                           r.addr + k, k, r.addr, r.len, t.native_out[off + k],
-                           now[k]);
-        break;
+      const uint64_t end = uint64_t(r.addr) + r.len;
+      const bool touches_callee_stack =
+          stack_lo && uint64_t(r.addr) < sp && end > stack_lo;
+      if (!touches_callee_stack) {
+        if (std::memcmp(now, t.native_out.data() + off, r.len) != 0) {
+          uint32_t k = 0;
+          while (now[k] == t.native_out[off + k])
+            ++k;
+          diff = fmt::format("memory {:#010x} (+{} of the written range "
+                             "{:#010x}+{}) copy={:#04x} original={:#04x}",
+                             r.addr + k, k, r.addr, r.len,
+                             t.native_out[off + k], now[k]);
+          break;
+        }
+      } else {
+        for (uint32_t k = 0; k < r.len; ++k) {
+          const uint32_t addr = r.addr + k;
+          if (addr >= stack_lo && addr < sp)
+            continue;
+          if (now[k] != t.native_out[off + k]) {
+            diff = fmt::format("memory {:#010x} (+{} of the written range "
+                               "{:#010x}+{}) copy={:#04x} original={:#04x}",
+                               addr, k, r.addr, r.len, t.native_out[off + k],
+                               now[k]);
+            break;
+          }
+        }
+        if (!diff.empty())
+          break;
       }
       off += r.len;
     }

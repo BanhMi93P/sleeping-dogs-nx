@@ -1228,7 +1228,8 @@ struct alignas(16) Vec4 {
 #if defined(__aarch64__) && defined(REX_VMX_FAST_ESTIMATES)
   const float e0 = vrsqrtes_f32(x);
   const float e1 = e0 * vrsqrtss_f32(x * e0, e0);
-  // Positive finite float iff (xb - 1u) < 0x7F7FFFFFu (pure SIMD, zero GPR fmov).
+  // Positive finite float iff (xb - 1u) < 0x7F7FFFFFu (pure SIMD, zero GPR
+  // fmov).
   const uint32x2_t xv = vreinterpret_u32_f32(vdup_n_f32(x));
   const uint32x2_t mask =
       vclt_u32(vsub_u32(xv, vdup_n_u32(1u)), vdup_n_u32(0x7F7FFFFFu));
@@ -1425,12 +1426,8 @@ struct SkinPackConst {
   const float scl[4] = {ScaleConst(0x447FC000u), ScaleConst(0x447FC000u),
                         ScaleConst(0x43FF8000u), 0.0f};
   return {
-      vdupq_n_f32(4096.0f),
-      vdupq_n_f32(127.5f),
-      vld1q_f32(scl),
-      vld1q_u32(kNrmPackMask),
-      vld1q_s32(kNrmPackShl),
-      vdupq_n_f32(-1.0f),
+      vdupq_n_f32(4096.0f),    vdupq_n_f32(127.5f),    vld1q_f32(scl),
+      vld1q_u32(kNrmPackMask), vld1q_s32(kNrmPackShl), vdupq_n_f32(-1.0f),
       vdupq_n_f32(1.0f),
   };
 }
@@ -1448,7 +1445,8 @@ StoreSkinnedVertexFast(uint8_t *dst, Vec4 pos, Vec4 nrm, Vec4 tan, float pos_w,
       vshlq_u32(vandq_u32(vreinterpretq_u32_s32(ni), pk.nmask), pk.nshl);
   uint32x2_t np = vorr_u32(vget_low_u32(nu_shifted), vget_high_u32(nu_shifted));
   np = vpadd_u32(np, np);
-  const uint32x2_t n_be = vreinterpret_u32_u8(vrev32_u8(vreinterpret_u8_u32(np)));
+  const uint32x2_t n_be =
+      vreinterpret_u32_u8(vrev32_u8(vreinterpret_u8_u32(np)));
 
   const float32x4_t tc = vminnmq_f32(vmaxnmq_f32(tan.v, pk.neg1), pk.pos1);
   const float32x4_t tw = vsetq_lane_f32(tan_w_sgn, tc, 3);
@@ -1669,8 +1667,7 @@ RunVertexLoop(uint8_t *__restrict dst, const uint8_t *__restrict src_v,
         vmulq_f32(vsubq_f32(vcvtq_f32_u32(tu32), c127_5.v), v_inv127_5)};
     const float tw_val = vgetq_lane_f32(tan_raw.v, 3);
 
-    const int32x4_t nw_v =
-        vdupq_laneq_s32(vreinterpretq_s32_u8(v16_rev), 2);
+    const int32x4_t nw_v = vdupq_laneq_s32(vreinterpretq_s32_u8(v16_rev), 2);
     const int32x4_t ni_v = vshlq_s32(vshlq_s32(nw_v, nrm_shl), nrm_sar);
     // inv_dec.v lane 3 is 0.0f so lane 3 output is guaranteed 0.0f.
     Vec4 nrm_in = {vmulq_f32(vcvtq_f32_s32(ni_v), inv_dec.v)};
@@ -1831,32 +1828,32 @@ RunVertexLoop(uint8_t *__restrict dst, const uint8_t *__restrict src_v,
 #endif
           cached_mat.r[r].v = mr;
         }
-      if (wb2 | wb3) {
-        if (wb2) {
-          const BoneMat &m2 = mats[idx[2]];
-          for (int r = 0; r < 4; ++r) {
+        if (wb2 | wb3) {
+          if (wb2) {
+            const BoneMat &m2 = mats[idx[2]];
+            for (int r = 0; r < 4; ++r) {
 #if defined(REX_VMX_FUSED_MADD)
-            cached_mat.r[r].v =
-                vfmaq_laneq_f32(cached_mat.r[r].v, m2.r[r].v, wv.v, 2);
+              cached_mat.r[r].v =
+                  vfmaq_laneq_f32(cached_mat.r[r].v, m2.r[r].v, wv.v, 2);
 #else
-            cached_mat.r[r].v = vaddq_f32(
-                cached_mat.r[r].v, vmulq_laneq_f32(m2.r[r].v, wv.v, 2));
+              cached_mat.r[r].v = vaddq_f32(
+                  cached_mat.r[r].v, vmulq_laneq_f32(m2.r[r].v, wv.v, 2));
 #endif
+            }
+          }
+          if (wb3) {
+            const BoneMat &m3 = mats[idx[3]];
+            for (int r = 0; r < 4; ++r) {
+#if defined(REX_VMX_FUSED_MADD)
+              cached_mat.r[r].v =
+                  vfmaq_laneq_f32(cached_mat.r[r].v, m3.r[r].v, wv.v, 3);
+#else
+              cached_mat.r[r].v = vaddq_f32(
+                  cached_mat.r[r].v, vmulq_laneq_f32(m3.r[r].v, wv.v, 3));
+#endif
+            }
           }
         }
-        if (wb3) {
-          const BoneMat &m3 = mats[idx[3]];
-          for (int r = 0; r < 4; ++r) {
-#if defined(REX_VMX_FUSED_MADD)
-            cached_mat.r[r].v =
-                vfmaq_laneq_f32(cached_mat.r[r].v, m3.r[r].v, wv.v, 3);
-#else
-            cached_mat.r[r].v = vaddq_f32(
-                cached_mat.r[r].v, vmulq_laneq_f32(m3.r[r].v, wv.v, 3));
-#endif
-          }
-        }
-      }
 #else
         const Vec4 wv = {{float(wb0) * inv255, float(wb1) * inv255,
                           float(wb2) * inv255, float(wb3) * inv255}};
@@ -1903,11 +1900,11 @@ RunVertexLoop(uint8_t *__restrict dst, const uint8_t *__restrict src_v,
 }
 
 #if defined(__aarch64__)
-[[gnu::noinline, gnu::noclone]] inline void MorphUnpackChunk(
-    const uint8_t *__restrict vp, const uint8_t *__restrict ep,
-    Vec4 *__restrict pos_buf, Vec4 *__restrict nrm_buf,
-    Vec4 *__restrict tan_buf, float *__restrict tanw_buf, uint32_t count,
-    float morph_weight) {
+[[gnu::noinline, gnu::noclone]] inline void
+MorphUnpackChunk(const uint8_t *__restrict vp, const uint8_t *__restrict ep,
+                 Vec4 *__restrict pos_buf, Vec4 *__restrict nrm_buf,
+                 Vec4 *__restrict tan_buf, float *__restrict tanw_buf,
+                 uint32_t count, float morph_weight) {
   const float inv127_5 = ScaleConst(0x3C008081u);
   const float inv511 = ScaleConst(0x3B004020u);
   const float inv1023 = ScaleConst(0x3A802008u);
@@ -1939,9 +1936,8 @@ RunVertexLoop(uint8_t *__restrict dst, const uint8_t *__restrict src_v,
     return vbslq_f32(mask, e1, e0);
   };
 
-  for (uint32_t v = 0; v < count;
-       v += 4u, vp += 64, ep += 32, pos_buf += 4, nrm_buf += 4, tan_buf += 4,
-       tanw_buf += 4) {
+  for (uint32_t v = 0; v < count; v += 4u, vp += 64, ep += 32, pos_buf += 4,
+                nrm_buf += 4, tan_buf += 4, tanw_buf += 4) {
     __builtin_prefetch(vp + 128, 0, 3);
     __builtin_prefetch(ep + 64, 0, 3);
 
@@ -1950,8 +1946,7 @@ RunVertexLoop(uint8_t *__restrict dst, const uint8_t *__restrict src_v,
     for (int k = 0; k < 4; ++k) {
       const uint8x16_t v16 = vld1q_u8(vp + k * 16);
       const uint8x16_t v16_rev = vrev32q_u8(v16);
-      const int16x4_t pos16 =
-          vreinterpret_s16_u8(vrev16_u8(vget_low_u8(v16)));
+      const int16x4_t pos16 = vreinterpret_s16_u8(vrev16_u8(vget_low_u8(v16)));
       const float32x4_t pos_f =
           vmulq_n_f32(vcvtq_f32_s32(vmovl_s16(pos16)), 1.0f / 4096.0f);
       Vec4 p = {vsetq_lane_f32(1.0f, pos_f, 3)};
@@ -1964,17 +1959,14 @@ RunVertexLoop(uint8_t *__restrict dst, const uint8_t *__restrict src_v,
       tanw_buf[k] = (0.0f > tw_val) ? -1.0f : 1.0f;
       tan_arr[k] = vsetq_lane_f32(0.0f, tan_raw, 3);
 
-      const int32x4_t nw_v =
-          vdupq_laneq_s32(vreinterpretq_s32_u8(v16_rev), 2);
+      const int32x4_t nw_v = vdupq_laneq_s32(vreinterpretq_s32_u8(v16_rev), 2);
       const int32x4_t ni_v = vshlq_s32(vshlq_s32(nw_v, nrm_shl), nrm_sar);
       Vec4 n = {vmulq_f32(vcvtq_f32_s32(ni_v), inv_dec.v)};
 
       const uint8x8_t e8 = vld1_u8(ep + k * 8);
       const uint8x16_t e16 = vcombine_u8(e8, vdup_n_u8(0x7Fu));
-      const uint32x4_t dp_u32 =
-          vreinterpretq_u32_u8(vqtbl1q_u8(e16, tbl_dpos));
-      const uint32x4_t dn_u32 =
-          vreinterpretq_u32_u8(vqtbl1q_u8(e16, tbl_dnrm));
+      const uint32x4_t dp_u32 = vreinterpretq_u32_u8(vqtbl1q_u8(e16, tbl_dpos));
+      const uint32x4_t dn_u32 = vreinterpretq_u32_u8(vqtbl1q_u8(e16, tbl_dnrm));
       const Vec4 dpos = VMul(VSub({vcvtq_f32_u32(dp_u32)}, c127_5), scale_dp);
       const Vec4 dn = VMul(VSub({vcvtq_f32_u32(dn_u32)}, c127_5), scale_dn);
       pos_buf[k] = VAdd(p, dpos);
@@ -2011,8 +2003,7 @@ RunVertexLoop(uint8_t *__restrict dst, const uint8_t *__restrict src_v,
     const float32x4_t UNz = vmulq_f32(Nz, rN);
 
     const float32x4_t Nt = vaddq_f32(
-        vmulq_f32(UNz, Tz),
-        vaddq_f32(vmulq_f32(UNy, Ty), vmulq_f32(UNx, Tx)));
+        vmulq_f32(UNz, Tz), vaddq_f32(vmulq_f32(UNy, Ty), vmulq_f32(UNx, Tx)));
 #if defined(REX_VMX_FUSED_MADD)
     const float32x4_t Px = vfmsq_f32(vmulq_f32(Nt, UNz), Nt, UNy);
     const float32x4_t Py = vfmsq_f32(vmulq_f32(Nt, UNx), Nt, UNz);
@@ -2025,8 +2016,9 @@ RunVertexLoop(uint8_t *__restrict dst, const uint8_t *__restrict src_v,
     const float32x4_t STx = vsubq_f32(Tx, Px);
     const float32x4_t STy = vsubq_f32(Ty, Py);
     const float32x4_t STz = vsubq_f32(Tz, Pz);
-    const float32x4_t t_len2 = vaddq_f32(
-        vmulq_f32(STz, STz), vaddq_f32(vmulq_f32(STy, STy), vmulq_f32(STx, STx)));
+    const float32x4_t t_len2 =
+        vaddq_f32(vmulq_f32(STz, STz),
+                  vaddq_f32(vmulq_f32(STy, STy), vmulq_f32(STx, STx)));
     const float32x4_t rT = rsqrt4(t_len2);
     const float32x4_t UTx = vmulq_f32(STx, rT);
     const float32x4_t UTy = vmulq_f32(STy, rT);
@@ -2056,12 +2048,12 @@ RunVertexLoop(uint8_t *__restrict dst, const uint8_t *__restrict src_v,
   }
 }
 
-[[gnu::noinline, gnu::noclone]] inline void SkinPackChunk(
-    uint8_t *__restrict dp, const uint8_t *__restrict wp,
-    const Vec4 *__restrict pos_buf, const Vec4 *__restrict nrm_buf,
-    const Vec4 *__restrict tan_buf, const float *__restrict tanw_buf,
-    const BoneMat *__restrict mats, uint32_t count, uint32_t max_bone,
-    bool &has_cached, uint64_t &cached_wp64, BoneMat &cached_mat) {
+[[gnu::noinline, gnu::noclone]] inline void
+SkinPackChunk(uint8_t *__restrict dp, const uint8_t *__restrict wp,
+              const Vec4 *__restrict pos_buf, const Vec4 *__restrict nrm_buf,
+              const Vec4 *__restrict tan_buf, const float *__restrict tanw_buf,
+              const BoneMat *__restrict mats, uint32_t count, uint32_t max_bone,
+              bool &has_cached, uint64_t &cached_wp64, BoneMat &cached_mat) {
   const float inv255 = ScaleConst(0x3B808081u);
   const float32x4_t v_inv255 = vdupq_n_f32(inv255);
   const SkinPackConst pack_const = MakeSkinPackConst();
@@ -2139,11 +2131,10 @@ RunVertexLoop(uint8_t *__restrict dst, const uint8_t *__restrict src_v,
             const BoneMat &m2 = mats[idx[2]];
             for (int r = 0; r < 4; ++r) {
 #if defined(REX_VMX_FUSED_MADD)
-              cmat.r[r].v =
-                  vfmaq_laneq_f32(cmat.r[r].v, m2.r[r].v, wv.v, 2);
+              cmat.r[r].v = vfmaq_laneq_f32(cmat.r[r].v, m2.r[r].v, wv.v, 2);
 #else
-              cmat.r[r].v = vaddq_f32(
-                  cmat.r[r].v, vmulq_laneq_f32(m2.r[r].v, wv.v, 2));
+              cmat.r[r].v =
+                  vaddq_f32(cmat.r[r].v, vmulq_laneq_f32(m2.r[r].v, wv.v, 2));
 #endif
             }
           }
@@ -2151,11 +2142,10 @@ RunVertexLoop(uint8_t *__restrict dst, const uint8_t *__restrict src_v,
             const BoneMat &m3 = mats[idx[3]];
             for (int r = 0; r < 4; ++r) {
 #if defined(REX_VMX_FUSED_MADD)
-              cmat.r[r].v =
-                  vfmaq_laneq_f32(cmat.r[r].v, m3.r[r].v, wv.v, 3);
+              cmat.r[r].v = vfmaq_laneq_f32(cmat.r[r].v, m3.r[r].v, wv.v, 3);
 #else
-              cmat.r[r].v = vaddq_f32(
-                  cmat.r[r].v, vmulq_laneq_f32(m3.r[r].v, wv.v, 3));
+              cmat.r[r].v =
+                  vaddq_f32(cmat.r[r].v, vmulq_laneq_f32(m3.r[r].v, wv.v, 3));
 #endif
             }
           }
@@ -2973,11 +2963,12 @@ Exp2PolyQ(float32x4_t x, float32x4_t c0123, float32x4_t c45, int32x4_t c127) {
 }
 
 template <bool kSingleExp>
-[[gnu::noinline, gnu::noclone]] inline void RenderRowNEON(
-    uint8_t *__restrict p, const Vec4 *__restrict sp_arr,
-    const Vec4 *__restrict cp_arr, float32x4_t kA, float32x4_t kB,
-    float32x4_t kC, float32x4_t kD, float32x4_t v_base, float32x4_t v_diff,
-    float32x4_t v_row, float32x4_t sel_src, uint32x4_t a_u32) {
+[[gnu::noinline, gnu::noclone]] inline void
+RenderRowNEON(uint8_t *__restrict p, const Vec4 *__restrict sp_arr,
+              const Vec4 *__restrict cp_arr, float32x4_t kA, float32x4_t kB,
+              float32x4_t kC, float32x4_t kD, float32x4_t v_base,
+              float32x4_t v_diff, float32x4_t v_row, float32x4_t sel_src,
+              uint32x4_t a_u32) {
   static constexpr float kExpC0123[4] = {1.8775767e-3f, 8.9893397e-3f,
                                          5.5826318e-2f, 2.4015361e-1f};
   static constexpr float kExpC45[4] = {6.9315308e-1f, 1.0f, 0.0f, 0.0f};
@@ -3012,8 +3003,8 @@ template <bool kSingleExp>
     const float32x4_t r_alpha = vminnmq_f32(
         vmaxnmq_f32(vfmaq_laneq_f32(ra_bias, r_dist, kA, 2), ra_min), v_one);
 
-    const float32x4_t k_phase =
-        vminnmq_f32(vmaxnmq_f32(vmulq_laneq_f32(dp_sq, v_row, 2), v_zero), v_one);
+    const float32x4_t k_phase = vminnmq_f32(
+        vmaxnmq_f32(vmulq_laneq_f32(dp_sq, v_row, 2), v_zero), v_one);
     const float32x4_t pw = vmulq_laneq_f32(k_phase, kC, 3);
 
     auto eval_ch = [&]<int Ch>() -> uint32x4_t {
@@ -3021,9 +3012,8 @@ template <bool kSingleExp>
           vfmaq_laneq_f32(vdupq_laneq_f32(v_base, Ch), pw, v_diff, Ch);
       float32x4_t fog;
       if constexpr (kSingleExp) {
-        fog = vsubq_f32(v_one,
-                        Exp2PolyQ(vmulq_laneq_f32(col_v, sel_src, 3),
-                                  c0123, c45, c127));
+        fog = vsubq_f32(v_one, Exp2PolyQ(vmulq_laneq_f32(col_v, sel_src, 3),
+                                         c0123, c45, c127));
       } else {
         const float32x4_t e1 =
             Exp2PolyQ(vmulq_laneq_f32(col_v, v_base, 3), c0123, c45, c127);
@@ -3041,9 +3031,8 @@ template <bool kSingleExp>
     const uint32x4_t g32 = eval_ch.template operator()<1>();
     const uint32x4_t b32 = eval_ch.template operator()<2>();
     const uint32x4_t packed = vorrq_u32(
-        a_u32,
-        vorrq_u32(vshlq_n_u32(r32, 8),
-                  vorrq_u32(vshlq_n_u32(g32, 16), vshlq_n_u32(b32, 24))));
+        a_u32, vorrq_u32(vshlq_n_u32(r32, 8), vorrq_u32(vshlq_n_u32(g32, 16),
+                                                        vshlq_n_u32(b32, 24))));
     vst1q_u32(reinterpret_cast<uint32_t *>(p), packed);
     p += 16;
   }
@@ -3084,16 +3073,15 @@ RenderSlice(uint8_t *__restrict row_ptr, const TrigTable &__restrict tt,
                            GetBE<2>(sc.v122)};
 
 #if defined(__aarch64__)
-  // Compact 4 packed vectors for slice constants so inner loop has zero [sp] spills.
-  const float32x4_t kA =
-      VSet4(GetBE<2>(sc.sp1), GetBE<3>(sc.sp1), GetBE<0>(sc.v115),
-            GetBE<0>(sc.v116))
-          .v;
+  // Compact 4 packed vectors for slice constants so inner loop has zero [sp]
+  // spills.
+  const float32x4_t kA = VSet4(GetBE<2>(sc.sp1), GetBE<3>(sc.sp1),
+                               GetBE<0>(sc.v115), GetBE<0>(sc.v116))
+                             .v;
   const float32x4_t kB = VSet4(sp0_2, 1.0f, 255.0f, v111_z).v;
-  const float32x4_t kC =
-      VSet4(GetBE<0>(sc.v111), GetBE<1>(sc.v111), sel3_base,
-            GetBE<3>(sc.v122) * sp0_3)
-          .v;
+  const float32x4_t kC = VSet4(GetBE<0>(sc.v111), GetBE<1>(sc.v111), sel3_base,
+                               GetBE<3>(sc.v122) * sp0_3)
+                             .v;
   const float32x4_t kD =
       VSet4(GetBE<0>(sc.v117) - GetBE<0>(sc.v112),
             GetBE<1>(sc.v117) - GetBE<1>(sc.v112), 0.0f, 0.0f)
@@ -3182,8 +3170,7 @@ RenderSlice(uint8_t *__restrict row_ptr, const TrigTable &__restrict tt,
           VSet4(base_col_s[0], base_col_s[1], base_col_s[2], sel0).v;
       const float32x4_t v_diff =
           VSet4(diff_v122_s[0], diff_v122_s[1], diff_v122_s[2], sel1).v;
-      const float32x4_t v_row =
-          VSet4(w3, dir_z_row * v111_z, k2_s, sin_th_s).v;
+      const float32x4_t v_row = VSet4(w3, dir_z_row * v111_z, k2_s, sin_th_s).v;
       const float32x4_t sel_src = (w3 == 1.0f) ? v_diff : v_base;
       if (single_exp) {
         RenderRowNEON<true>(p, sp_arr, cp_arr, kA, kB, kC, kD, v_base, v_diff,
@@ -3254,9 +3241,8 @@ RenderSlice(uint8_t *__restrict row_ptr, const TrigTable &__restrict tt,
   }
 }
 
-[[gnu::always_inline]] inline uint32_t AtomicAddBE32(uint8_t *base,
-                                                     uint32_t guest_va,
-                                                     uint32_t add) {
+[[gnu::always_inline]] inline uint32_t
+AtomicAddBE32(uint8_t *base, uint32_t guest_va, uint32_t add) {
   uint32_t *p = reinterpret_cast<uint32_t *>(::banjo::hot::Raw(base, guest_va));
   uint32_t cur_raw = __atomic_load_n(p, __ATOMIC_RELAXED);
   for (;;) {
@@ -3612,8 +3598,8 @@ template <class C, class S>
               vreinterpretq_u32_u8(vrev32q_u8(vld1q_u8(p + 48u)));
           tileMin = vminq_u32(tileMin,
                               vminq_u32(vminq_u32(v0, v1), vminq_u32(v2, v3)));
-          tileMax = vmaxq_u32(
-              tileMax, vmaxq_u32(vmaxq_u32(v0, v1), vmaxq_u32(v2, v3)));
+          tileMax = vmaxq_u32(tileMax,
+                              vmaxq_u32(vmaxq_u32(v0, v1), vmaxq_u32(v2, v3)));
         }
       }
       const uint32_t tMin = vminvq_u32(tileMin);
@@ -3977,8 +3963,8 @@ TestBoxHiZ(float32x4_t center, float32x4_t hx, float32x4_t hy, float32x4_t hz,
       vcombine_f32(vget_low_f32(xpair), vget_high_f32(ypair));
   static constexpr float kSignOne[4] = {1.0f, 1.0f, -1.0f, -1.0f};
   const float32x4_t half_dim = vdupq_n_f32(occluder_dim * 0.5f);
-  const float32x4_t coords_f = vfmaq_f32(
-      half_dim, xy4, vmulq_f32(vld1q_f32(kSignOne), half_dim));
+  const float32x4_t coords_f =
+      vfmaq_f32(half_dim, xy4, vmulq_f32(vld1q_f32(kSignOne), half_dim));
   const int32x4_t coords_i = vcvtq_s32_f32(coords_f);
   const uint32_t minX_px = uint32_t(vgetq_lane_s32(coords_i, 0));
   const uint32_t maxX_px = uint32_t(vgetq_lane_s32(coords_i, 1));
@@ -4248,13 +4234,12 @@ template <class C, class S>
             const float d2 = sd_skin::Dp3Scalar({diag}, {diag});
             const float c2_len = sd_skin::Dp3Scalar({center}, {center});
             const float32x2_t dc2 = vset_lane_f32(c2_len, vdup_n_f32(d2), 1);
-            const float32x2_t dc_nz =
-                vmax_f32(dc2, vdup_n_f32(1e-20f));
+            const float32x2_t dc_nz = vmax_f32(dc2, vdup_n_f32(1e-20f));
             float32x2_t dc_ir = vrsqrte_f32(dc_nz);
             dc_ir = vmul_f32(dc_ir, vrsqrts_f32(vmul_f32(dc_nz, dc_ir), dc_ir));
             const float32x2_t dc_len =
-                vbsl_f32(vcgt_f32(dc2, vdup_n_f32(0.0f)),
-                         vmul_f32(dc2, dc_ir), vdup_n_f32(0.0f));
+                vbsl_f32(vcgt_f32(dc2, vdup_n_f32(0.0f)), vmul_f32(dc2, dc_ir),
+                         vdup_n_f32(0.0f));
             const float diag_len = vget_lane_f32(dc_len, 0);
             const float center_dist = vget_lane_f32(dc_len, 1);
             const float dist_to_box =
@@ -4347,7 +4332,8 @@ template <class C, class S>
             const float c2_len = sd_skin::Dp3Scalar(center, center);
 #if defined(__aarch64__)
             const float32x2_t dc2 = vset_lane_f32(c2_len, vdup_n_f32(d2), 1);
-            const float32x2_t dc_len = vsqrt_f32(vmax_f32(dc2, vdup_n_f32(0.0f)));
+            const float32x2_t dc_len =
+                vsqrt_f32(vmax_f32(dc2, vdup_n_f32(0.0f)));
             const float diag_len = vget_lane_f32(dc_len, 0);
             const float center_dist = vget_lane_f32(dc_len, 1);
 #else
@@ -4683,9 +4669,12 @@ template <class S>
   float zc = wc * c_65536;
 
   int32_t c_val[4] = {
-      int32_t(uint32_t(clamp_ec(inv0 * f22)) + uint32_t(TopLeftBias(dx[0], dy[0]))),
-      int32_t(uint32_t(clamp_ec(inv1 * n6)) + uint32_t(TopLeftBias(dx[1], dy[1]))),
-      int32_t(uint32_t(clamp_ec(inv2 * s3)) + uint32_t(TopLeftBias(dx[2], dy[2]))),
+      int32_t(uint32_t(clamp_ec(inv0 * f22)) +
+              uint32_t(TopLeftBias(dx[0], dy[0]))),
+      int32_t(uint32_t(clamp_ec(inv1 * n6)) +
+              uint32_t(TopLeftBias(dx[1], dy[1]))),
+      int32_t(uint32_t(clamp_ec(inv2 * s3)) +
+              uint32_t(TopLeftBias(dx[2], dy[2]))),
       int32_t(65536u - uint32_t(int32_t(rex::ppc::fctiwz(double(zc)))) +
               uint32_t(TopLeftBias(dx[3], dy[3]))),
   };
@@ -4702,18 +4691,15 @@ template <class S>
   };
 
   uint8_t *hiz = ::banjo::hot::Raw(base, buf_va);
-  const int32_t tie32[4] = {int32_t(uint32_t(tie[0]) << 5),
-                            int32_t(uint32_t(tie[1]) << 5),
-                            int32_t(uint32_t(tie[2]) << 5),
-                            int32_t(uint32_t(tie[3]) << 5)};
-  const int32_t tie8[4] = {int32_t(uint32_t(tie[0]) << 3),
-                           int32_t(uint32_t(tie[1]) << 3),
-                           int32_t(uint32_t(tie[2]) << 3),
-                           int32_t(uint32_t(tie[3]) << 3)};
-  const int32_t tie4[4] = {int32_t(uint32_t(tie[0]) << 2),
-                           int32_t(uint32_t(tie[1]) << 2),
-                           int32_t(uint32_t(tie[2]) << 2),
-                           int32_t(uint32_t(tie[3]) << 2)};
+  const int32_t tie32[4] = {
+      int32_t(uint32_t(tie[0]) << 5), int32_t(uint32_t(tie[1]) << 5),
+      int32_t(uint32_t(tie[2]) << 5), int32_t(uint32_t(tie[3]) << 5)};
+  const int32_t tie8[4] = {
+      int32_t(uint32_t(tie[0]) << 3), int32_t(uint32_t(tie[1]) << 3),
+      int32_t(uint32_t(tie[2]) << 3), int32_t(uint32_t(tie[3]) << 3)};
+  const int32_t tie4[4] = {
+      int32_t(uint32_t(tie[0]) << 2), int32_t(uint32_t(tie[1]) << 2),
+      int32_t(uint32_t(tie[2]) << 2), int32_t(uint32_t(tie[3]) << 2)};
   bool wrote = false;
 
 #if defined(__aarch64__)
@@ -4745,20 +4731,20 @@ template <class S>
 
   for (int by = 0; by < 4; ++by) {
     const int py_b = by * 32;
-    const int32_t row_b0 =
-        int32_t(uint32_t(base0[0]) - uint32_t(py_b * dy[0]) + uint32_t(tie32[0]));
-    const int32_t row_b1 =
-        int32_t(uint32_t(base0[1]) - uint32_t(py_b * dy[1]) + uint32_t(tie32[1]));
-    const int32_t row_b2 =
-        int32_t(uint32_t(base0[2]) - uint32_t(py_b * dy[2]) + uint32_t(tie32[2]));
-    const int32_t row_b3 =
-        int32_t(uint32_t(base0[3]) - uint32_t(py_b * dy[3]) + uint32_t(tie32[3]));
+    const int32_t row_b0 = int32_t(uint32_t(base0[0]) - uint32_t(py_b * dy[0]) +
+                                   uint32_t(tie32[0]));
+    const int32_t row_b1 = int32_t(uint32_t(base0[1]) - uint32_t(py_b * dy[1]) +
+                                   uint32_t(tie32[1]));
+    const int32_t row_b2 = int32_t(uint32_t(base0[2]) - uint32_t(py_b * dy[2]) +
+                                   uint32_t(tie32[2]));
+    const int32_t row_b3 = int32_t(uint32_t(base0[3]) - uint32_t(py_b * dy[3]) +
+                                   uint32_t(tie32[3]));
 #if defined(__aarch64__)
-    const int32x4_t or_b = vorrq_s32(
-        vorrq_s32(vaddq_s32(vdupq_n_s32(row_b0), v_dx0_cols32),
-                  vaddq_s32(vdupq_n_s32(row_b1), v_dx1_cols32)),
-        vorrq_s32(vaddq_s32(vdupq_n_s32(row_b2), v_dx2_cols32),
-                  vaddq_s32(vdupq_n_s32(row_b3), v_dx3_cols32)));
+    const int32x4_t or_b =
+        vorrq_s32(vorrq_s32(vaddq_s32(vdupq_n_s32(row_b0), v_dx0_cols32),
+                            vaddq_s32(vdupq_n_s32(row_b1), v_dx1_cols32)),
+                  vorrq_s32(vaddq_s32(vdupq_n_s32(row_b2), v_dx2_cols32),
+                            vaddq_s32(vdupq_n_s32(row_b3), v_dx3_cols32)));
     uint32_t mask_b = vaddvq_u32(vandq_u32(vcgezq_s32(or_b), v_bit1248));
     for (; mask_b; mask_b &= mask_b - 1u) {
       const int bx = __builtin_ctz(mask_b);
@@ -4776,24 +4762,24 @@ template <class S>
       for (int my = 0; my < 4; ++my) {
         const int gy = gy_base + my;
         const int py_m = gy * 8;
-        const int32_t row_m0 = int32_t(
-            uint32_t(base0[0]) + uint32_t(gx_base * 8 * dx[0]) -
-            uint32_t(py_m * dy[0]) + uint32_t(tie8[0]));
-        const int32_t row_m1 = int32_t(
-            uint32_t(base0[1]) + uint32_t(gx_base * 8 * dx[1]) -
-            uint32_t(py_m * dy[1]) + uint32_t(tie8[1]));
-        const int32_t row_m2 = int32_t(
-            uint32_t(base0[2]) + uint32_t(gx_base * 8 * dx[2]) -
-            uint32_t(py_m * dy[2]) + uint32_t(tie8[2]));
-        const int32_t row_m3 = int32_t(
-            uint32_t(base0[3]) + uint32_t(gx_base * 8 * dx[3]) -
-            uint32_t(py_m * dy[3]) + uint32_t(tie8[3]));
+        const int32_t row_m0 =
+            int32_t(uint32_t(base0[0]) + uint32_t(gx_base * 8 * dx[0]) -
+                    uint32_t(py_m * dy[0]) + uint32_t(tie8[0]));
+        const int32_t row_m1 =
+            int32_t(uint32_t(base0[1]) + uint32_t(gx_base * 8 * dx[1]) -
+                    uint32_t(py_m * dy[1]) + uint32_t(tie8[1]));
+        const int32_t row_m2 =
+            int32_t(uint32_t(base0[2]) + uint32_t(gx_base * 8 * dx[2]) -
+                    uint32_t(py_m * dy[2]) + uint32_t(tie8[2]));
+        const int32_t row_m3 =
+            int32_t(uint32_t(base0[3]) + uint32_t(gx_base * 8 * dx[3]) -
+                    uint32_t(py_m * dy[3]) + uint32_t(tie8[3]));
 #if defined(__aarch64__)
-        const int32x4_t or_m = vorrq_s32(
-            vorrq_s32(vaddq_s32(vdupq_n_s32(row_m0), v_dx0_cols8),
-                      vaddq_s32(vdupq_n_s32(row_m1), v_dx1_cols8)),
-            vorrq_s32(vaddq_s32(vdupq_n_s32(row_m2), v_dx2_cols8),
-                      vaddq_s32(vdupq_n_s32(row_m3), v_dx3_cols8)));
+        const int32x4_t or_m =
+            vorrq_s32(vorrq_s32(vaddq_s32(vdupq_n_s32(row_m0), v_dx0_cols8),
+                                vaddq_s32(vdupq_n_s32(row_m1), v_dx1_cols8)),
+                      vorrq_s32(vaddq_s32(vdupq_n_s32(row_m2), v_dx2_cols8),
+                                vaddq_s32(vdupq_n_s32(row_m3), v_dx3_cols8)));
         uint32_t mask_m = vaddvq_u32(vandq_u32(vcgezq_s32(or_m), v_bit1248));
         for (; mask_m; mask_m &= mask_m - 1u) {
           const int mx = __builtin_ctz(mask_m);
@@ -4811,25 +4797,24 @@ template <class S>
             const int py0 = gy * 8 + qy * 4;
             for (int qx = 0; qx < 2; ++qx) {
               const int px0 = gx * 8 + qx * 4;
-              const int32_t q0 = int32_t(uint32_t(base0[0]) +
-                                         uint32_t(px0 * dx[0]) -
-                                         uint32_t(py0 * dy[0]));
-              const int32_t q1 = int32_t(uint32_t(base0[1]) +
-                                         uint32_t(px0 * dx[1]) -
-                                         uint32_t(py0 * dy[1]));
-              const int32_t q2 = int32_t(uint32_t(base0[2]) +
-                                         uint32_t(px0 * dx[2]) -
-                                         uint32_t(py0 * dy[2]));
-              const int32_t q3 = int32_t(uint32_t(base0[3]) +
-                                         uint32_t(px0 * dx[3]) -
-                                         uint32_t(py0 * dy[3]));
+              const int32_t q0 =
+                  int32_t(uint32_t(base0[0]) + uint32_t(px0 * dx[0]) -
+                          uint32_t(py0 * dy[0]));
+              const int32_t q1 =
+                  int32_t(uint32_t(base0[1]) + uint32_t(px0 * dx[1]) -
+                          uint32_t(py0 * dy[1]));
+              const int32_t q2 =
+                  int32_t(uint32_t(base0[2]) + uint32_t(px0 * dx[2]) -
+                          uint32_t(py0 * dy[2]));
+              const int32_t q3 =
+                  int32_t(uint32_t(base0[3]) + uint32_t(px0 * dx[3]) -
+                          uint32_t(py0 * dy[3]));
               if ((int32_t(uint32_t(q0) + uint32_t(tie4[0])) |
                    int32_t(uint32_t(q1) + uint32_t(tie4[1])) |
                    int32_t(uint32_t(q2) + uint32_t(tie4[2])) |
                    int32_t(uint32_t(q3) + uint32_t(tie4[3]))) < 0)
                 continue;
-              const uint32_t quad_off =
-                  blk_off + uint32_t(qy * 2048 + qx * 64);
+              const uint32_t quad_off = blk_off + uint32_t(qy * 2048 + qx * 64);
 #if defined(__aarch64__)
               __builtin_prefetch(hiz + quad_off, 1, 3);
               int32x4_t eA = vaddq_s32(vdupq_n_s32(q0), v_lx_dx0);
@@ -4837,30 +4822,44 @@ template <class S>
               int32x4_t eC = vaddq_s32(vdupq_n_s32(q2), v_lx_dx2);
               int32x4_t zV = vaddq_s32(vdupq_n_s32(q3), v_lx_dx3);
               uint8_t *const qp = hiz + quad_off;
-              const int32x4_t old0 = vreinterpretq_s32_u8(vrev32q_u8(vld1q_u8(qp + 0u)));
-              const int32x4_t old1 = vreinterpretq_s32_u8(vrev32q_u8(vld1q_u8(qp + 16u)));
-              const int32x4_t old2 = vreinterpretq_s32_u8(vrev32q_u8(vld1q_u8(qp + 32u)));
-              const int32x4_t old3 = vreinterpretq_s32_u8(vrev32q_u8(vld1q_u8(qp + 48u)));
+              const int32x4_t old0 =
+                  vreinterpretq_s32_u8(vrev32q_u8(vld1q_u8(qp + 0u)));
+              const int32x4_t old1 =
+                  vreinterpretq_s32_u8(vrev32q_u8(vld1q_u8(qp + 16u)));
+              const int32x4_t old2 =
+                  vreinterpretq_s32_u8(vrev32q_u8(vld1q_u8(qp + 32u)));
+              const int32x4_t old3 =
+                  vreinterpretq_s32_u8(vrev32q_u8(vld1q_u8(qp + 48u)));
 
-              const uint32x4_t in0 = vcgezq_s32(vorrq_s32(vorrq_s32(eA, eB), vorrq_s32(eC, zV)));
+              const uint32x4_t in0 =
+                  vcgezq_s32(vorrq_s32(vorrq_s32(eA, eB), vorrq_s32(eC, zV)));
               const uint32x4_t pass0 = vandq_u32(in0, vcleq_s32(zV, old0));
               const int32x4_t out0 = vbslq_s32(pass0, zV, old0);
 
-              eA = vsubq_s32(eA, v_dy0); eB = vsubq_s32(eB, v_dy1);
-              eC = vsubq_s32(eC, v_dy2); zV = vsubq_s32(zV, v_dy3);
-              const uint32x4_t in1 = vcgezq_s32(vorrq_s32(vorrq_s32(eA, eB), vorrq_s32(eC, zV)));
+              eA = vsubq_s32(eA, v_dy0);
+              eB = vsubq_s32(eB, v_dy1);
+              eC = vsubq_s32(eC, v_dy2);
+              zV = vsubq_s32(zV, v_dy3);
+              const uint32x4_t in1 =
+                  vcgezq_s32(vorrq_s32(vorrq_s32(eA, eB), vorrq_s32(eC, zV)));
               const uint32x4_t pass1 = vandq_u32(in1, vcleq_s32(zV, old1));
               const int32x4_t out1 = vbslq_s32(pass1, zV, old1);
 
-              eA = vsubq_s32(eA, v_dy0); eB = vsubq_s32(eB, v_dy1);
-              eC = vsubq_s32(eC, v_dy2); zV = vsubq_s32(zV, v_dy3);
-              const uint32x4_t in2 = vcgezq_s32(vorrq_s32(vorrq_s32(eA, eB), vorrq_s32(eC, zV)));
+              eA = vsubq_s32(eA, v_dy0);
+              eB = vsubq_s32(eB, v_dy1);
+              eC = vsubq_s32(eC, v_dy2);
+              zV = vsubq_s32(zV, v_dy3);
+              const uint32x4_t in2 =
+                  vcgezq_s32(vorrq_s32(vorrq_s32(eA, eB), vorrq_s32(eC, zV)));
               const uint32x4_t pass2 = vandq_u32(in2, vcleq_s32(zV, old2));
               const int32x4_t out2 = vbslq_s32(pass2, zV, old2);
 
-              eA = vsubq_s32(eA, v_dy0); eB = vsubq_s32(eB, v_dy1);
-              eC = vsubq_s32(eC, v_dy2); zV = vsubq_s32(zV, v_dy3);
-              const uint32x4_t in3 = vcgezq_s32(vorrq_s32(vorrq_s32(eA, eB), vorrq_s32(eC, zV)));
+              eA = vsubq_s32(eA, v_dy0);
+              eB = vsubq_s32(eB, v_dy1);
+              eC = vsubq_s32(eC, v_dy2);
+              zV = vsubq_s32(zV, v_dy3);
+              const uint32x4_t in3 =
+                  vcgezq_s32(vorrq_s32(vorrq_s32(eA, eB), vorrq_s32(eC, zV)));
               const uint32x4_t pass3 = vandq_u32(in3, vcleq_s32(zV, old3));
               const int32x4_t out3 = vbslq_s32(pass3, zV, old3);
 
@@ -4927,7 +4926,8 @@ Native(PPCContext &__restrict ctx, uint8_t *base, [[maybe_unused]] S &s) {
 
 namespace sd_audio_lap {
 
-[[gnu::always_inline]] inline int16_t Quant16(float x, float f_max, float f_min) {
+[[gnu::always_inline]] inline int16_t Quant16(float x, float f_max,
+                                              float f_min) {
   const float a = ((x - f_max) >= 0.0f) ? f_max : x;
   const float b = ((a - f_min) >= 0.0f) ? a : f_min;
   return int16_t(int32_t(rex::ppc::fctiwz(double(b))));
@@ -4989,8 +4989,6 @@ template <class S>
 [[gnu::noinline]] static bool Run(PPCContext &__restrict ctx, uint8_t *base,
                                   [[maybe_unused]] S &s) {
   if (!On(kSdAudioLap)) [[unlikely]]
-    return false;
-  if (s.Open()) [[unlikely]]
     return false;
 
   const uint32_t r1_orig = ctx.r1.u32;
@@ -5115,8 +5113,8 @@ template <class S>
   const uint32_t byte_stride = uint32_t(ch_step) * 2u;
   const uint64_t out_span =
       uint64_t(total_samples - 1u) * uint64_t(byte_stride) + 2ull;
-  if (out_span > 0xFFFFFFFFull ||
-      !detail::Straight(pcm_va, uint32_t(out_span))) [[unlikely]]
+  if (out_span > 0xFFFFFFFFull || !detail::Straight(pcm_va, uint32_t(out_span)))
+      [[unlikely]]
     return false;
   if (!s.Note(pcm_va, uint32_t(out_span))) [[unlikely]]
     return true;
@@ -5205,7 +5203,8 @@ template <class S>
       p_in += 32;
       p_wlo += 16;
       p_out += 16;
-      const float32x4_t f6 = vfmaq_f32(vnegq_f32(vmulq_f32(v_in, v_wlo)), v_whi, v_out);
+      const float32x4_t f6 =
+          vfmaq_f32(vnegq_f32(vmulq_f32(v_in, v_wlo)), v_whi, v_out);
       StoreQuant4BE16(pcm, byte_stride, vmulq_f32(f6, v_pos), v_max, v_min);
       pcm += byte_stride * 4;
     }
@@ -5264,8 +5263,6 @@ template <class S>
 [[gnu::noinline]] static bool Run(PPCContext &__restrict ctx, uint8_t *base,
                                   [[maybe_unused]] S &s) {
   if (!On(kSdAudioPitch)) [[unlikely]]
-    return false;
-  if (s.Open()) [[unlikely]]
     return false;
 
   const uint32_t st_va = ctx.r3.u32;
@@ -5335,7 +5332,9 @@ template <class S>
     }
   }
 
-  const uint32_t avail_q16 = (uint32_t(nFramesLeft) << 16) - fracQ16;
+  const uint32_t target_q16 = uint32_t(nFramesLeft) << 16;
+  const uint32_t avail_q16 =
+      (target_q16 > fracQ16) ? (target_q16 - fracQ16) : 0u;
   const uint32_t n_avail = (avail_q16 + stepQ16 - 1u) / stepQ16;
   const uint32_t n_rem = std::min(rem_cap - n1, n_avail);
 
@@ -5367,9 +5366,12 @@ template <class S>
       };
       const uint32_t t_u[4] = {f0 & 0xFFFFu, f1 & 0xFFFFu, f2 & 0xFFFFu,
                                f3 & 0xFFFFu};
-      const float32x4_t v0 = vmulq_f32(vcvtq_f32_s32(vld1q_s32(s0)), v_inv32768);
-      const float32x4_t v1 = vmulq_f32(vcvtq_f32_s32(vld1q_s32(s1)), v_inv32768);
-      const float32x4_t vt = vmulq_f32(vcvtq_f32_u32(vld1q_u32(t_u)), v_inv65536);
+      const float32x4_t v0 =
+          vmulq_f32(vcvtq_f32_s32(vld1q_s32(s0)), v_inv32768);
+      const float32x4_t v1 =
+          vmulq_f32(vcvtq_f32_s32(vld1q_s32(s1)), v_inv32768);
+      const float32x4_t vt =
+          vmulq_f32(vcvtq_f32_u32(vld1q_u32(t_u)), v_inv65536);
       const float32x4_t vo = vfmaq_f32(v0, vsubq_f32(v1, v0), vt);
       vst1q_u8(dst, vrev32q_u8(vreinterpretq_u8_f32(vo)));
       dst += 16;
@@ -5378,8 +5380,10 @@ template <class S>
     for (uint32_t i = 0; i < vec_cnt; ++i) {
       const uint32_t idx = fracQ16 >> 16;
       const float t = float(fracQ16 & 0xFFFFu) * inv65536;
-      const float s0 = float(int16_t(sd_cull::LoadBE16(in_p + (idx - 1u) * 2u))) * inv32768;
-      const float s1 = float(int16_t(sd_cull::LoadBE16(in_p + idx * 2u))) * inv32768;
+      const float s0 =
+          float(int16_t(sd_cull::LoadBE16(in_p + (idx - 1u) * 2u))) * inv32768;
+      const float s1 =
+          float(int16_t(sd_cull::LoadBE16(in_p + idx * 2u))) * inv32768;
       sd_cull::StoreBEf32(dst, s0 + (s1 - s0) * t);
       dst += 4;
       fracQ16 += stepQ16;
@@ -5395,8 +5399,8 @@ template <class S>
       const uint32_t t = fracQ16 & 0xFFFFu;
       const int32_t s0 = int16_t(sd_cull::LoadBE16(in_p + (idx - 1u) * 2u));
       const int32_t s1 = int16_t(sd_cull::LoadBE16(in_p + idx * 2u));
-      const int32_t sample = int32_t(int64_t(s1 - s0) * int64_t(t) +
-                                     (uint32_t(s0) << 16));
+      const int32_t sample =
+          int32_t(int64_t(s1 - s0) * int64_t(t) + (uint32_t(s0) << 16));
       sd_cull::StoreBEf32(dst, float(double(sample)) * scale_q31);
       dst += 4;
       fracQ16 += stepQ16;
@@ -5416,7 +5420,8 @@ template <class S>
   const uint32_t new_frac = fracQ16 - (frames_consumed << 16);
   const uint16_t rem_in = uint16_t(nFramesLeft - frames_consumed);
   sd_cull::StoreBE32(::banjo::hot::Raw(base, pitch_va + 32u), new_frac);
-  sd_audio_lap::StoreBE16(::banjo::hot::Raw(base, st_va + 14u), int16_t(rem_in));
+  sd_audio_lap::StoreBE16(::banjo::hot::Raw(base, st_va + 14u),
+                          int16_t(rem_in));
   sd_audio_lap::StoreBE16(::banjo::hot::Raw(base, out_va + 14u),
                           int16_t(uint16_t(idxOut + total_produced)));
   sd_cull::StoreBE32(
@@ -5456,8 +5461,6 @@ template <class S>
 static inline bool Run(PPCContext &__restrict ctx, uint8_t *base,
                        [[maybe_unused]] S &s) {
   if (!On(kSdAudioHuff)) [[unlikely]]
-    return false;
-  if (s.Open()) [[unlikely]]
     return false;
 
   const uint32_t cb_va = ctx.r3.u32;
@@ -5630,8 +5633,8 @@ Native(PPCContext &__restrict ctx, uint8_t *base, [[maybe_unused]] S &s) {
 
 namespace sd_xform {
 
-[[gnu::always_inline]] inline void
-LoadMat4BE(const uint8_t *p, sd_skin::Vec4 out[4]) {
+[[gnu::always_inline]] inline void LoadMat4BE(const uint8_t *p,
+                                              sd_skin::Vec4 out[4]) {
   out[0] = sd_skin::LoadBE4(p + 0u);
   out[1] = sd_skin::LoadBE4(p + 16u);
   out[2] = sd_skin::LoadBE4(p + 32u);
@@ -5652,8 +5655,9 @@ LoadMat4BE(const uint8_t *p, sd_skin::Vec4 out[4]) {
 #endif
 }
 
-[[gnu::always_inline]] inline void
-MulMat4(const sd_skin::Vec4 a[4], const sd_skin::Vec4 b[4], sd_skin::Vec4 out[4]) {
+[[gnu::always_inline]] inline void MulMat4(const sd_skin::Vec4 a[4],
+                                           const sd_skin::Vec4 b[4],
+                                           sd_skin::Vec4 out[4]) {
   for (int r = 0; r < 4; ++r) {
     sd_skin::Vec4 acc = sd_skin::VMulLaneFirst<0>(b[0], a[r]);
     acc = sd_skin::VMulLane<1>(acc, b[1], a[r]);
@@ -5719,8 +5723,7 @@ template <class S>
   }
   const uint32_t leaf_mode = sd_cull::LoadBE32(node_p + 204u);
   if (leaf_mode == 1u) {
-    if (!s.Note(node_va + 60u, 4u) || !s.Note(node_va + 112u, 16u))
-        [[unlikely]]
+    if (!s.Note(node_va + 60u, 4u) || !s.Note(node_va + 112u, 16u)) [[unlikely]]
       return true;
   } else if (leaf_mode == 0u) {
     if (!s.Note(node_va + 60u, 68u)) [[unlikely]]
@@ -5817,9 +5820,8 @@ namespace sd_quat40 {
   e = e * vrsqrtss_f32(x * e, e);
   const uint32x2_t e0v = vreinterpret_u32_f32(vdup_n_f32(e0));
   const uint32x2_t absv = vreinterpret_u32_f32(vabs_f32(vdup_n_f32(e0)));
-  const uint32x2_t special =
-      vorr_u32(vceq_u32(e0v, vdup_n_u32(0u)),
-               vceq_u32(absv, vdup_n_u32(0x7F800000u)));
+  const uint32x2_t special = vorr_u32(vceq_u32(e0v, vdup_n_u32(0u)),
+                                      vceq_u32(absv, vdup_n_u32(0x7F800000u)));
   return vget_lane_f32(vbsl_f32(special, vdup_n_f32(e0), vdup_n_f32(e)), 0);
 #else
   return 1.0f / std::sqrt(x);
@@ -5855,8 +5857,7 @@ template <class S>
 #if defined(REX_VMX_FUSED_MADD)
   const float32x4_t av = vfmaq_n_f32(vdupq_n_f32(kBias), uf, kScale);
 #else
-  const float32x4_t av =
-      vaddq_f32(vmulq_n_f32(uf, kScale), vdupq_n_f32(kBias));
+  const float32x4_t av = vaddq_f32(vmulq_n_f32(uf, kScale), vdupq_n_f32(kBias));
 #endif
   const float32x4_t sq = vmulq_f32(av, av);
   const float a0 = vgetq_lane_f32(av, 0);
@@ -6029,7 +6030,7 @@ template <class S>
 #if defined(__aarch64__)
   static constexpr uint32_t kMaskU[4] = {0xC0000000u, 0xC0000000u, 0x40000000u,
                                          0x80000000u};
-  static constexpr uint8_t kPermXXZZ[16] = {0, 1, 2, 3, 4, 5, 6, 7,
+  static constexpr uint8_t kPermXXZZ[16] = {0, 1, 2,  3,  4, 5, 6,  7,
                                             8, 9, 10, 11, 8, 9, 10, 11};
   const uint32x4_t clip_mask = vld1q_u32(kMaskU);
   const uint8x16_t tbl_xyzz = vld1q_u8(kPermXXZZ);
@@ -6323,6 +6324,7 @@ template <class S>
     return false;
 
   s.Hand(kSdAudioImdct, uint32_t(n));
+  ctx.fpscr.enableFlushMode();
   const Tables &tbl = GetTables(base);
 
   alignas(16) float buf[2048];
@@ -6425,7 +6427,8 @@ template <class S>
 
   // Stage 6: step 7 (reflects at T_start + 1024)
   {
-    const float *T_start = (step >= 4) ? (tbl.sincos0 + (step >> 1)) : tbl.sincos1;
+    const float *T_start =
+        (step >= 4) ? (tbl.sincos0 + (step >> 1)) : tbl.sincos1;
     const float *T = T_start;
     float *w0 = buf;
     float *w1 = buf + in2;

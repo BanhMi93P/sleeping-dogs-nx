@@ -28,7 +28,7 @@ API, **deko3d**, via Renut's renderer (from [reNut](https://github.com/masterspi
 
 ## How to install
 
-1. Download **`sleeping-dogs-nx-v1.0.3.zip`** from
+1. Download **`sleeping-dogs-nx-v1.0.4.zip`** from
    [Releases](https://github.com/BanhMi93P/sleeping-dogs-nx/releases) and extract it to the root of your Switch SD card
    (`sdmc:/`), creating `sdmc:/switch/Sleeping_Dogs-nx/`.
 2. Copy your unpacked Xbox 360 base game files (`default.xex`, `Data/`, `.big`/`.bix`/`.bik`/`.pck`, etc.) into
@@ -97,10 +97,10 @@ Use the tables below to verify that your release files and Xbox 360 inputs match
 
 | File | Size | SHA-256 | MD5 |
 | --- | --- | --- | --- |
-| `sleeping-dogs-nx-v1.0.3.zip` | `91,723,040 B` (`87.47 MiB`) | `3228ba968089ba04f6c43cdd8840ed178ef414e2c1897ae576aae9f5ae117e67` | `35de8b23068a0f9ce8ed486bb5575556` |
-| `Sleeping_Dogs-nx.nro` | `102,776,960 B` (`98.02 MiB`) | `55e51e39bf0328cb8e57ec253815f7a051c66760a2a4ac752e06d9cefe2ca373` | `9ddc34038759f2c54dcb00841b35b80c` |
-| `Sleeping_Dogs-nx.toml` | `2,945 B` | `fa47182cdc3536a32acd2e01824e9c6b28d24aa1f037bd8f838351f4788f7b87` | `cb1f6d3dd1ce1a9f15c5becde4adb1e9` |
-| `deko3d_glsl.bin` | `35,399,912 B` (`33.76 MiB`) | `6984a341c93ecab1f4568569a93b945368e00c398e663007a0c70df1efbc7b25` | `ef16e7d1a849759f98f231a46219a554` |
+| `sleeping-dogs-nx-v1.0.4.zip` | `91,703,551 B` (`87.46 MiB`) | `13ddcf6106d393bb1b87de4ff09066889cfe21cac5f997c0cfb6c010a683b230` | `6adbf103a4539ffda9043ad4b24cb086` |
+| `Sleeping_Dogs-nx.nro` | `102,506,624 B` (`97.76 MiB`) | `31ef3b173b899efbafe62837cd0370ac4f292de066a70a026437df4354cf767f` | `4c9f8fa3ee61c5f9fc094878e4623891` |
+| `Sleeping_Dogs-nx.toml` | `3,082 B` | `1f2aa57bfb717dfb830792830238be9d0de9f6ea626ecbe7c6da05d840612082` | `24145bcc79280a1d73bb226f2bbff758` |
+| `deko3d_glsl.bin` | `35,505,264 B` (`33.86 MiB`) | `bca3d45c5d09d13f56b7292abd617bb5d61081347320297e69d7a1545814a7cf` | `61833ba5d9418c34f24c065a625cc399` |
 | `deko3d_shaders.bin` | `38,737,540 B` (`36.94 MiB`) | `8d7a988f4e7b4cc0fe722d8d6469c1cb2c6367ef96ac26692bbf461bce7642c9` | `243ee826bf58acfce77eba2a8c9ad2a3` |
 | `deko3d_shaders.bin.idx` | `125,152 B` (`0.12 MiB`) | `23a9e35f33ba22480c871f13d05b0b4bc04cec6cfe156a0d1c4510c76dfe2ebe` | `7c363641e32e4e016fa7a3ca6d3e93d2` |
 
@@ -229,10 +229,9 @@ Measured directly on Nintendo Switch hardware (`v1.0.2`, open-world Hong Kong ga
 - You can also tune `Draw Distance`, `Pedestrian Density`, `Traffic Density`, `Shadow Cascades`, and post-FX toggles live via the **`+` + `−`** menu.
 
 > [!NOTE]
-> **Known Issues & Notes (`v1.0.3`):**
-> - **Dynamic Resolution:** Enabling Dynamic Resolution (`banjo_renut_dynamic_resolution`) can currently cause graphical glitches/artifacts — leave it **Off** (default); this will be fixed in a future update.
+> **Known Issues & Notes (`v1.0.4`):**
+> - **Fixed in `v1.0.4`:** Environment/building shadows (`XenosRecomp` masked vector/scalar export fix), Dynamic Resolution random black stripes (`SCALE_CHAIN_RE`), stock Xbox 360 graphics defaults, and Switch post-cutscene event/audio sync races (`PosixCondition<Event>` + `sd_audio_pitch` + `AK::BankManager`).
 > - **Opening Chase Scene:** The opening chase sequence at the start of the game is very heavy and FPS will temporarily drop into the **20s (`2x FPS`)** before recovering during regular gameplay. Overclocking **CPU to `1428 MHz`** is recommended for smoother play.
-> - **Environment Shadows:** Environment shadows are currently missing/incomplete and will also be fixed in a future update.
 
 > [!CAUTION]
 > Overclocking pushes the console beyond stock specifications and you do so at your own risk. Monitor temperatures and keep backups before changing system clocks.

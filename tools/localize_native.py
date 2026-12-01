@@ -1754,7 +1754,9 @@ def main():
     index = Index(a.gen)
     hand = hand_entries()
     listed = {e[0] for e in entries}
-    bulk = [e for e in list_entries(a.bulk) if e[0] not in listed and e[0] not in hand] if a.bulk else []
+    raw_bulk = [e for e in list_entries(a.bulk) if e[0] not in listed and e[0] not in hand] if a.bulk else []
+    app_hooks = Hooks([e[0] for e in entries])
+    bulk = [e for e in raw_bulk if not app_hooks.replaced(e[0])]
     # A bulk function is a native too: its copy touches no more than its original (and it is not an app hook).
     hooks = Hooks([e[0] for e in entries] + [e[0] for e in bulk])
     reach = Reach(index, hooks)

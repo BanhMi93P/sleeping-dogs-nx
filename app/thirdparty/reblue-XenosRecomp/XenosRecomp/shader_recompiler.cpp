@@ -850,6 +850,8 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
         SCALAR_CONSTANT_1
     };
 
+    uint32_t vectorWriteMask = instr.vectorWriteMask;
+
 #ifdef RENUT_RECOMP
     // laneMask selects vector operand lanes explicitly instead of following the write mask.
     auto op = [&](size_t operand, uint32_t laneMask = 0)
@@ -1047,7 +1049,7 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
                         break;
                     }
                 #endif
-                    mask = instr.vectorWriteMask != 0 ? instr.vectorWriteMask : 0b1;
+                    mask = vectorWriteMask != 0 ? vectorWriteMask : 0b1;
                     break;
                 }
 
@@ -1257,7 +1259,6 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
     #endif
     }
 
-    uint32_t vectorWriteMask = instr.vectorWriteMask;
     // Port 175 (from rehatched-nx, its commit 58ad78b0): an export to a register with no name (not oC0-3 or oDepth)
     // is a plain register write: its masks are not cut, and no '.x = ...' without a name is written.
     if (instr.exportData && !exportRegister.empty())

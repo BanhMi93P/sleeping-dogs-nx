@@ -92,7 +92,7 @@ ultimate_deko3d_depth_resolve_lazy = true
 asura_deko3d_vtx_state_dedupe = true
 banjo_renut_exact_streams = false
 banjo_renut_whole_buffers = false
-renut_format_7e3_rg11b10 = true
+renut_format_7e3_rg11b10 = false
 halo3_renut_loop_constants = false
 banjo_renut_draw_counts = false
 banjo_renut_tags_check = 256
@@ -102,7 +102,7 @@ kernel_critsec_spin = 512
 global_lock_spin = 96
 thread_event_spin = 16
 thread_semaphore_address_wait = true
-switch_thread_cores = "AK::EventManage=0x8,AK::BankManager=0x8,Main XThread=0x1,main=0x5@2,XThread=0x7@2,HavokWorker=0x7@1"
+switch_thread_cores = "AK::EventManage=0x8,AK::BankManager=0x7,Main XThread=0x1,main=0x5@2,XThread=0x7@2,HavokWorker=0x7@1"
 switch_thread_priorities = "AK::EventManage=0x2F,Main XThread=0x38,main=0x38,XThread=0x39,HavokWorker=0x39"
 switch_yield_backoff_exempt = "Main XThread,main,XThread,HavokWorker"
 banjo_renut_diag_gpu_shaders = false

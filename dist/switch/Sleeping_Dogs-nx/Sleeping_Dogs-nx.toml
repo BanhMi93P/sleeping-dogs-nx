@@ -1,5 +1,5 @@
 # Sleeping Dogs for Nintendo Switch: player configuration (Sleeping_Dogs-nx.toml).
-# Optimized v1.0.3 (Wave 6D) manual-play configuration (native 720p, pooled render targets, core isolation, lock-free sync).
+# Sleeping Dogs (Switch) v1.0.4 configuration (stock Xbox 360 graphics, shadow/DynRes/audio fixes).
 
 # Fault-isolation profile: "default" (normal optimised run) or "safe" (disables aggressive CPU/GPU optimisations).
 profile = "default"
@@ -14,9 +14,9 @@ frame_cap = "Off"
 # Vertical sync: false avoids 60 Hz 2-vblank (33.3 ms) quantization on Switch triple-buffered nvflinger.
 renut_vsync = false
 
-# Thread scheduling & synchronization tuning (Wave 6D / v1.0.3).
+# Thread scheduling & synchronization tuning (v1.0.4).
 switch_thread_priorities = "AK::EventManage=0x2F,Main XThread=0x38,main=0x38,XThread=0x39,HavokWorker=0x39"
-switch_thread_cores = "AK::EventManage=0x8,AK::BankManager=0x8,Main XThread=0x1,main=0x5@2,XThread=0x7@2,HavokWorker=0x7@1"
+switch_thread_cores = "AK::EventManage=0x8,AK::BankManager=0x7,Main XThread=0x1,main=0x5@2,XThread=0x7@2,HavokWorker=0x7@1"
 switch_yield_backoff_exempt = "Main XThread,main,XThread,HavokWorker"
 kernel_critsec_spin = 512
 global_lock_spin = 96
@@ -27,16 +27,24 @@ sasrt_compile_threads_core = 3
 audio_stereo_frame_gain = 1.65
 banjo_late_input = false
 
-# Native 720p GPU reduction + pooled render targets (eliminates world-entry dkMemBlockCreate stutters).
+# Stock Xbox 360 graphics settings + pooled render targets (eliminates world-entry dkMemBlockCreate stutters).
 sasrt_dedicated_targets = false
-sd_shadow_cascades = 2
-sd_envmap_updates = false
-sd_env_shadow_scale = "0.67x"
-sd_char_shadow_scale = "0.67x"
-sd_ssao = false
-sd_sky_occlusion = false
-sd_planar_reflections = false
-sd_motion_blur = false
+sd_shadow_cascades = 3
+sd_shadow_distance = 100
+sd_envmap_updates = true
+sd_env_shadow_scale = "1.0x"
+sd_char_shadow_scale = "1.0x"
+sd_ssao = true
+sd_sky_occlusion = true
+sd_planar_reflections = true
+sd_light_shafts = true
+sd_motion_blur = true
+sd_dof = true
+sd_builtin_fxaa = true
+sd_fov_offset = 0
+sd_draw_distance = 100
+sd_ped_density = 100
+sd_traffic_density = 100
 
 # Console/player UI language: 1 = English.
 user_language = 1
