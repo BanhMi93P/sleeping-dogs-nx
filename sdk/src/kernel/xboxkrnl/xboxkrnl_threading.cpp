@@ -17,6 +17,7 @@
 #include <atomic>
 #include <chrono>
 #include <memory>
+#include <thread>
 #include <vector>
 
 #include <rex/chrono/clock.h>
@@ -1032,9 +1033,23 @@ uint32_t xeKeKfAcquireSpinLock(PPCContext* ctx, X_KSPINLOCK* lock, bool change_i
   if (own) {
     assert_true(lock->prcb_of_owner.value != self);  // self-deadlock detection
   }
+#if defined(__SWITCH__)
+  uint32_t spins = 0;
+  while (!rex::thread::atomic_cas(0u, self, &lock->prcb_of_owner.value)) {
+    if (spins < 16u) {
+      rex::thread::MaybeYield();
+    } else {
+      // On Horizon, svcSleepThread(0) never yields to lower-priority threads even on
+      // yield-backoff-exempt cores: sleep briefly so a preempted owner can release.
+      std::this_thread::sleep_for(std::chrono::microseconds(100));
+    }
+    ++spins;
+  }
+#else
   while (!rex::thread::atomic_cas(0u, self, &lock->prcb_of_owner.value)) {
     rex::thread::MaybeYield();
   }
+#endif
   return old_irql;
 }
 

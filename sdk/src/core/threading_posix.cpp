@@ -413,16 +413,18 @@ void MaybeYield() {
   // Read at every call (a load): a yield before the toml is loaded must not
   // decide it. blur-nx (2026-11-13, #60): a thread named in
   // switch_yield_backoff_exempt (threading_switch.cpp) always yields.
-  if (REXCVAR_GET(switch_yield_backoff) && !g_rex_yield_backoff_exempt) {
+  if (REXCVAR_GET(switch_yield_backoff)) {
     thread_local std::chrono::steady_clock::time_point previous{};
     thread_local uint32_t in_a_row = 0;
     const auto now = std::chrono::steady_clock::now();
     in_a_row =
         now - previous < std::chrono::microseconds(20) ? in_a_row + 1 : 0;
+    const bool exempt = g_rex_yield_backoff_exempt;
     // blur-nx (2026-11-13, #26): the first yields of a quick run as a spin (no
     // kernel call). The keys read at every call, as switch_yield_backoff (a
     // yield before the toml is loaded must not decide them).
-    const int32_t spin = std::clamp(REXCVAR_GET(switch_yield_spin), 0, 100000);
+    const int32_t spin =
+        exempt ? 0 : std::clamp(REXCVAR_GET(switch_yield_spin), 0, 100000);
     if (spin && in_a_row >= 1 &&
         in_a_row <=
             uint32_t(std::clamp(REXCVAR_GET(switch_yield_spin_first), 1, 16))) {
@@ -433,12 +435,17 @@ void MaybeYield() {
       return;
     }
     // blur-nx (2026-11-13, #34): the run length and the sleep as keys (16 and
-    // 100 us as before).
-    if (in_a_row > uint32_t(std::clamp(REXCVAR_GET(switch_yield_backoff_after),
-                                       1, 1000))) {
+    // 100 us as before). Exempt high-priority threads still yield freely at
+    // first, but bound unbounded tight spin loops after 256 rapid yields so
+    // they cannot permanently starve lower-priority Horizon threads on a core.
+    const uint32_t backoff_after =
+        exempt ? 256u
+               : uint32_t(std::clamp(REXCVAR_GET(switch_yield_backoff_after),
+                                     1, 1000));
+    if (in_a_row > backoff_after) {
       const long rest_us =
           std::clamp(REXCVAR_GET(switch_yield_backoff_us), 1, 2000);
-      if (REXCVAR_GET(switch_yield_wake_on_progress)) {
+      if (!exempt && REXCVAR_GET(switch_yield_wake_on_progress)) {
         // blur-nx (2026-11-13, #34): asleep on the progress word unless it
         // moved since this thread's last yield.
         thread_local uint32_t seen = 0;
@@ -1459,8 +1466,14 @@ public:
     // is read by its own thread only before the count goes to 0, and written by
     // the next owner only after it saw 0.
     if (MutantLockfree()) {
-      if (owner_ == std::this_thread::get_id() &&
-          __atomic_load_n(&count_, __ATOMIC_RELAXED) > 0) {
+      const auto self = std::this_thread::get_id();
+      const uint32_t cur = __atomic_load_n(&count_, __ATOMIC_RELAXED);
+      if (owner_ == self && cur > 0) {
+#if defined(__SWITCH__)
+        if (cur == 1) {
+          owner_ = std::thread::id{};
+        }
+#endif
         if (__atomic_fetch_sub(&count_, 1u, __ATOMIC_SEQ_CST) == 1) {
           static const bool skip_idle = REXCVAR_GET(thread_signal_skip_idle);
           if (__atomic_load_n(&cond_waiters_, __ATOMIC_SEQ_CST) != 0 ||
@@ -1507,11 +1520,19 @@ private:
     return count_ == 0 || owner_ == std::this_thread::get_id();
   }
   inline void post_execution() override {
+#if defined(__SWITCH__)
+    owner_ = std::this_thread::get_id();
+    if (MutantLockfree()) // port 146
+      __atomic_fetch_add(&count_, 1u, __ATOMIC_SEQ_CST);
+    else
+      count_++;
+#else
     if (MutantLockfree()) // port 146
       __atomic_fetch_add(&count_, 1u, __ATOMIC_SEQ_CST);
     else
       count_++;
     owner_ = std::this_thread::get_id();
+#endif
   }
   uint32_t count_;
   std::thread::id owner_;

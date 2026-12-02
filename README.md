@@ -28,7 +28,7 @@ API, **deko3d**, via Renut's renderer (from [reNut](https://github.com/masterspi
 
 ## How to install
 
-1. Download **`sleeping-dogs-nx-v1.0.5.zip`** from
+1. Download **`sleeping-dogs-nx-v1.0.6.zip`** from
    [Releases](https://github.com/BanhMi93P/sleeping-dogs-nx/releases) and extract it to the root of your Switch SD card
    (`sdmc:/`), creating `sdmc:/switch/Sleeping_Dogs-nx/`.
 2. Copy your unpacked Xbox 360 base game files (`default.xex`, `Data/`, `.big`/`.bix`/`.bik`/`.pck`, etc.) into
@@ -97,8 +97,8 @@ Use the tables below to verify that your release files and Xbox 360 inputs match
 
 | File | Size | SHA-256 | MD5 |
 | --- | --- | --- | --- |
-| `sleeping-dogs-nx-v1.0.5.zip` | `92,956,462 B` (`88.65 MiB`) | `d7f1a687b5b0e6c9fbf07e03e0736ac91cc453813457a3c7487606e793210af0` | `a71bffd8547d51f5e627401bbb89d33f` |
-| `Sleeping_Dogs-nx.nro` | `102,535,296 B` (`97.79 MiB`) | `577f58129e7d0f6ba7bb02a42df620f273e55dc5206bcec5d6ff5c66b734b649` | `bf917ce01723b661a7b8321c3f32ec4c` |
+| `sleeping-dogs-nx-v1.0.6.zip` | `92,968,143 B` (`88.66 MiB`) | `b9a23c962995f272a5bde9e9e65d4a61257391f1aab719e96981bd1e11572302` | `415c49c3ef3c92d83f75694403a3ce6a` |
+| `Sleeping_Dogs-nx.nro` | `102,551,680 B` (`97.80 MiB`) | `7579627e35fe6e4a118195ace07d600f46eab03d24511e0a3cf28799c76734a1` | `ac5cfc3f9a040e78aa465a533ff4086d` |
 | `Sleeping_Dogs-nx.toml` | `3,185 B` | `380fc8aba4fbb70444502f35b453fc5ad12d928f85ba586a6a141e07022ba8b6` | `7c9c0dbf4b10a636e8c13466fea2f3a1` |
 | `deko3d_glsl.bin` | `35,505,120 B` (`33.86 MiB`) | `c9b9ae2f18475b40c94f971edd2888c7c4998bda5e4399cf84152e1b0e90b049` | `a9518de899d78ee95e1886ca107f840a` |
 | `deko3d_shaders.bin` | `42,332,876 B` (`40.37 MiB`) | `8358b536b38951d1c075a8cbede05a51ba558d5d540216d2d2a02f3836ec7fc1` | `d220b07d51ca19a3cb646537697325d2` |
@@ -189,7 +189,7 @@ Press **`+` and `−` together** at any time during gameplay (or use touch navig
   - **World & Post-FX:** `Pedestrian Density` (`0%`–`125%`), `Traffic Density` (`0%`–`100%`), `SSAO`, `Sky Occlusion`, `Planar Reflections`, `Realtime EnvMap Updates`, `Light Shafts`, `Motion Blur`, `Depth of Field`, `Built-in FXAA`, `Hardware sRGB`, `Anisotropy Cap`, `Handheld GPU Boost`.
 
 <details>
-<summary><b>Default Release Settings in <code>Sleeping_Dogs-nx.toml</code> (v1.0.5)</b></summary>
+<summary><b>Default Release Settings in <code>Sleeping_Dogs-nx.toml</code> (v1.0.5 / v1.0.6)</b></summary>
 
 | Setting | Release Default | Description |
 | --- | --- | --- |
@@ -215,7 +215,7 @@ Press **`+` and `−` together** at any time during gameplay (or use touch navig
 ## Performance, Clocks & Recommended Overclock
 
 > [!IMPORTANT]
-> **Recommended Overclock for Stable Gameplay (`v1.0.5` Default `Sleeping_Dogs-nx.toml` Preset):**
+> **Recommended Overclock for Stable Gameplay (`v1.0.6` Default `Sleeping_Dogs-nx.toml` Preset):**
 > - **CPU:** **`1428 MHz`**
 > - **GPU:** **`460 MHz`**
 > - **RAM:** **`1330 MHz`**
@@ -226,7 +226,7 @@ Benchmark reference measured directly on Nintendo Switch hardware (`v1.0.2`, ope
 
 | Profile / Preset | Clock Speeds (`CPU / GPU / RAM`) | Measured Performance | Notes |
 | --- | --- | --- | --- |
-| **Recommended Stable Profile (`v1.0.5` Default `Sleeping_Dogs-nx.toml`)** *(720p SMAA, 2 cascades @ `25%`, `0.5x` shadows, `50%` world density)* | **`CPU 1428 MHz` / `GPU 460 MHz` / `RAM 1330 MHz`** | **Stable smooth gameplay** | Recommended everyday `sys-clk` / `Horizon OC` clocks |
+| **Recommended Stable Profile (`v1.0.6` Default `Sleeping_Dogs-nx.toml`)** *(720p SMAA, 2 cascades @ `25%`, `0.5x` shadows, `50%` world density)* | **`CPU 1428 MHz` / `GPU 460 MHz` / `RAM 1330 MHz`** | **Stable smooth gameplay** | Recommended everyday `sys-clk` / `Horizon OC` clocks |
 | **Reference `v1.0.2` Light CPU OC** *(2 cascades, `0.67x` shadows, heavy post-FX off)* | **`1224 / 460.8 / 1331.2 MHz`** | **`~31.4 FPS` avg** (`31.6 FPS` steady, **`37.6 FPS` peak**) | **`+39%` vs `v1.0.1`** (`22.6 FPS` → `31.4 FPS`, `0/s` ObjectTable contention) |
 | **Full Stock Xbox 360 720p** *(SSAO, Planar Refl, 3 cascades, `1.0x` shadows)* | **Stock Handheld (`1020 / 460.8 [APM] / 1331.2 MHz`)** | **~18–22 FPS** | Heavy GPU + CPU stock preset |
 | **Balanced Stock Clocks** *(switch to `540p`, `0.5x` shadows, `1` cascade via `+` + `−`)* | **Stock Handheld (`1020 / 460.8 [APM] / 1331.2 MHz`)** | **~30+ FPS smooth** | No overclock required |
@@ -234,16 +234,22 @@ Benchmark reference measured directly on Nintendo Switch hardware (`v1.0.2`, ope
 
 </div>
 
-- **Recommended `sys-clk` / `Horizon OC` clocks for stable play:** **`CPU 1428 MHz` / `GPU 460 MHz` / `RAM 1330 MHz`** paired with the default `v1.0.5` `Sleeping_Dogs-nx.toml` preset (`frame_cap = "30"` optional for flat `33.3 ms` frame pacing).
+- **Recommended `sys-clk` / `Horizon OC` clocks for stable play:** **`CPU 1428 MHz` / `GPU 460 MHz` / `RAM 1330 MHz`** paired with the default `Sleeping_Dogs-nx.toml` preset (`frame_cap = "30"` optional for flat `33.3 ms` frame pacing).
 - You can also tune `Draw Distance`, `Pedestrian Density`, `Traffic Density`, `Shadow Cascades`, `Shadow Resolution` (`0.25x`–`1.33x`), and post-FX toggles live via the **`+` + `−`** menu.
 
 > [!NOTE]
-> **What's New & Notes (`v1.0.5`):**
+> **What's New in `v1.0.6`:**
+> - **Switch Priority-Inversion & Futex Deadlock Hardening:**
+>   - Added bounded Horizon sleep backoff (`100 µs` after `16` spins) in `xeKeKfAcquireSpinLock` (`xboxkrnl_threading.cpp`) and bounded rapid yield bursts (`256` consecutive yields) for `switch_yield_backoff_exempt` threads (`Main XThread`, `main`) in `MaybeYield` (`threading_posix.cpp`), preventing `0x38` threads from starving `0x3A`/`0x3B` lock holders on Horizon cores.
+>   - Replaced the infinite `-1` wait in the Switch `X_RTL_CRITICAL_SECTION` direct-futex loop (`xboxkrnl_rtl.cpp`) with a `100 ms` safety timeout, loop re-check for `kXObjSignature` fallback, and explicit `RexSwitchWakeAddress(..., -1)` wakeup on transition.
+>   - Ordered `PosixCondition<Mutant>` ownership transitions cleanly under `#if defined(__SWITCH__)` (`threading_posix.cpp`).
+> - **Zero-Overhead Stall Watchdog Default (`banjo_stall_watch_seconds = 5`):** Enabled lightweight 5-second stall diagnostics in `app/sleeping_dogs_switch_defaults.toml` (`banjo_stall_watch_waits = false`) so normal play keeps zero wait-tracking overhead while any freeze > 5 s automatically logs thread states and callstacks to `logs/rex/banjo_profiler.log`.
+> - *(`Sleeping_Dogs-nx.toml` player settings remain unchanged from `v1.0.5`.)*
+>
+> **Includes All `v1.0.5` Fixes:**
 > - **Vehicle Chase Visibility Fix (`"DON'T LOSE YOUR TARGET"`):** Replaced the unimplemented Xbox 360 D3D occlusion query coroutine (`_async_is_target_occluded` / `sub_82726F48`) with a Switch-only 5-point camera silhouette async Havok raycast batch (`sleeping_dogs_chase_occlusion.h`, layer `18`). Prevents false failure countdowns while trailing targets behind traffic at ~80 m while still counting down when the target goes behind solid buildings/walls.
-> - **Random Freeze & Deadlock Fixes:** Bounded critical-section stale waits (`xeEnterCriticalSection`), added Horizon yield/sleep backoff in `ObjectTable::ScopedTableWriteLock`, pinned `RumbleSender` off Core `0` onto Core `2`, and tuned `XThread` / `HavokWorker` thread priorities (`0x3A`) and backoff exemptions.
-> - **Dynamic Resolution Texture Flicker Fix:** Included active `RenderScale` ratios in `DrawStateLocked` / `ComputeViewport` viewport keys and `SamplerSlotLocked` / `SamplerCacheKey` LOD keys on `deko3d`, stopping ground/road texture flickering when Dynamic Resolution scales dynamically.
-> - **Shadow Resolution Scaling Fix (`0.25x`–`1.33x`):** Accepted `D3DFMT_D24FS8` shadow maps in `ClassifyShadowMap`, added `0.25x (Very Low)` scale support (`SCALE_CHAIN_RE` + `+` + `−` menu), and updated the `deko3d_glsl.bin` / `deko3d_shaders.bin` (`uam110-sw8-bnx5`) caches.
-> - **Audio DSP & Fog NaN Safety:** Added Xbox 360 `vexptefp128` underflow/overflow handling and near-zero `sqrt` clamping (`switch_vexptefp.h`) for atmospheric fog (`sub_82700BE0`) and Wwise DSP (`sub_82AC3C48`, `sub_82AC2180`) to prevent NaN-induced audio dropouts.
+> - **Earlier Freeze & Contention Fixes:** Bounded critical-section stale waits (`expected != 0u`), added Horizon yield/sleep backoff in `ObjectTable::ScopedTableWriteLock`, pinned `RumbleSender` off Core `0` onto Core `2`, and tuned `XThread` / `HavokWorker` thread priorities (`0x3A`).
+> - **Dynamic Resolution Texture Flicker, Shadow Scaling (`0.25x`–`1.33x`), & Audio DSP NaN Safety:** Viewport/sampler `RenderScale` keys, `D3DFMT_D24FS8` + `0.25x` shadows (`uam110-sw8-bnx5`), and `switch_vexptefp.h` NaN safety.
 > - **Opening Chase Scene:** The opening chase sequence at the start of the game is heavier than open-world free roam; running the recommended clocks (`1428 MHz CPU / 460 MHz GPU / 1330 MHz RAM`) is advised for smoother play.
 
 > [!CAUTION]

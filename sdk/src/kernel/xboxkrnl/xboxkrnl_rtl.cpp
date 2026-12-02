@@ -425,11 +425,14 @@ inline void WakeCriticalSectionWaiter(X_RTL_CRITICAL_SECTION* cs) {
 #if defined(__SWITCH__)
   auto* signal_word = reinterpret_cast<volatile uint32_t*>(&cs->header.signal_state);
   if (GuestCriticalSection().direct_futex &&
-      (reinterpret_cast<uintptr_t>(signal_word) & 3u) == 0u &&
-      cs->header.wait_list_flink != kXObjSignature) {
-    __atomic_store_n(signal_word, 1u, __ATOMIC_RELEASE);
-    RexSwitchWakeAddress(signal_word, 1);
-    return;
+      (reinterpret_cast<uintptr_t>(signal_word) & 3u) == 0u) {
+    if (cs->header.wait_list_flink != kXObjSignature) {
+      __atomic_store_n(signal_word, 1u, __ATOMIC_RELEASE);
+      RexSwitchWakeAddress(signal_word, 1);
+      return;
+    }
+    // Wake any direct-futex waiter parked before wait_list_flink switched to kXObjSignature.
+    RexSwitchWakeAddress(signal_word, -1);
   }
 #endif
   xeKeSetEvent(reinterpret_cast<X_KEVENT*>(cs), 1, 0);
@@ -501,19 +504,26 @@ static void xeEnterCriticalSection(X_RTL_CRITICAL_SECTION* cs, uint32_t cur_thre
     if (GuestCriticalSection().direct_futex &&
         (reinterpret_cast<uintptr_t>(signal_word) & 3u) == 0u &&
         cs->header.wait_list_flink != kXObjSignature) {
-      for (;;) {
+      bool acquired = false;
+      while (cs->header.wait_list_flink != kXObjSignature) {
         uint32_t expected = 1;
         if (__atomic_compare_exchange_n(signal_word, &expected, 0u, false, __ATOMIC_ACQUIRE,
                                         __ATOMIC_RELAXED)) {
+          acquired = true;
           break;
         }
         if (expected == 0u) {
-          RexSwitchWaitIfEqual(signal_word, 0u, -1);
+          // Finite 100 ms safety wake prevents permanent stranding if the header transitions
+          // to a kernel XObject while a waiter is parked on signal_word.
+          RexSwitchWaitIfEqual(signal_word, 0u, 100000000LL);
         } else {
           // Non-binary signal_state (e.g., stale or racing header write): block briefly on the
           // observed word rather than tight-spinning forever when expected != 0.
           RexSwitchWaitIfEqual(signal_word, expected, 1000000LL);
         }
+      }
+      if (!acquired) {
+        xeKeWaitForSingleObject(reinterpret_cast<void*>(cs), 8, 0, 0, nullptr);
       }
     } else {
       xeKeWaitForSingleObject(reinterpret_cast<void*>(cs), 8, 0, 0, nullptr);
