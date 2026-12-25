@@ -787,16 +787,18 @@ namespace plume {
         m.mipLevels = std::max<uint32_t>(desc.mipLevels, 1);
         uint32_t flags = 0;
         const bool render = (desc.flags & (RenderTextureFlag::RENDER_TARGET | RenderTextureFlag::DEPTH_TARGET)) != 0;
+        const bool storage = (desc.flags & (RenderTextureFlag::UNORDERED_ACCESS | RenderTextureFlag::STORAGE)) != 0;
         if (render && type != DkImageType_3D) {
             flags |= DkImageFlags_UsageRender;
-            // Colour targets compressed; depth too on full-res asymmetric buffers (>640w, i.e. 1200x704 main depth),
-            // skipping square shadow maps (960x960, 768x768, 128x128) and half-res depth (600x352) to save 5-6 resolves/frame.
-            if (!depth || (g_deko3dOptions.depthCompression && desc.width != desc.height && desc.width > 640)) {
+            // Colour targets compressed (except STORAGE/UAV: Maxwell forbids HwCompression + UsageLoadStore);
+            // depth too on full-res asymmetric buffers (>640w, i.e. 1200x704 main depth), skipping square shadow maps
+            // (960x960, 768x768, 128x128) and half-res depth (600x352) to save 5-6 resolves/frame.
+            if ((!depth && !storage) || (g_deko3dOptions.depthCompression && desc.width != desc.height && desc.width > 640)) {
                 flags |= DkImageFlags_HwCompression;
                 compressed = true;  // sasrt-nx (2026-10-21): Deko3DOptions::depthResolve
             }
         }
-        if (desc.flags & (RenderTextureFlag::UNORDERED_ACCESS | RenderTextureFlag::STORAGE))
+        if (storage)
             flags |= DkImageFlags_UsageLoadStore;
         if (type != DkImageType_3D && canUse2DEngine(format))
             flags |= DkImageFlags_Usage2DEngine;
@@ -1263,6 +1265,8 @@ namespace plume {
         // need some), variants maybe more: 64 KB a warp (about 8 MB for the GPU's warps).
         qm.perWarpScratchMemorySize = 64u << 10;
         perWarpScratch = qm.perWarpScratchMemorySize;
+        if (g_deko3dOptions.maxComputeJobs > 0)
+            qm.maxConcurrentComputeJobs = g_deko3dOptions.maxComputeJobs;
         queue = dkQueueCreate(&qm);
         if (!queue) {
             logf("dkQueueCreate failed");
@@ -1344,10 +1348,13 @@ namespace plume {
             compileStop = true;
         }
         compileWake.notify_all();
+        compileDone.notify_all();
         {
             std::unique_lock<std::mutex> lock(compileMutex);
             compileDone.wait_for(lock, std::chrono::seconds(2), [this] { return !compilerReady; });
         }
+        if (g_imageDevice == this)
+            g_imageDevice = nullptr;
         collectRetired();
         for (Retired &r : retired) {
             if (r.block)
@@ -2304,7 +2311,7 @@ namespace plume {
                 // searches from there); every compile a draw waits for is named (up to 512), the others the first 64.
                 static uint32_t named = 0, namedBlocking = 0;
                 const bool drawBlocked = !job->async && job->drawWaits;
-                if (drawBlocked ? namedBlocking < 512 : named < 64) {
+                if (!job->rawCompute && (drawBlocked ? namedBlocking < 512 : named < 64)) {
                     (drawBlocked ? namedBlocking : named)++;
                     // The variant's own defines: the lines plume inserted after the first one (2026-10-20: only those;
                     // the shader's defaults further down are not logged). And which shader: the text without them,
@@ -2338,9 +2345,13 @@ namespace plume {
                 }
             }
             // port 56 (mk9-nx, fastFirstCompile): one pass for a compile a drawing thread waits for.
-            const bool fast = !job->async && job->drawWaits && g_deko3dOptions.fastFirstCompile;
+            const bool fast = !job->async && !job->rawCompute && job->drawWaits && g_deko3dOptions.fastFirstCompile;
+            if (job->rawCompute)
+                uam::setBanjoFlags(0);
             uam::Result r = fast ? uam::compileFast(stages[std::min<uint32_t>(job->stage, 5)], job->source->c_str())
                                  : uam::compile(stages[std::min<uint32_t>(job->stage, 5)], job->source->c_str());
+            if (job->rawCompute)
+                uam::setBanjoFlags(g_deko3dOptions.uamFlags);
             if (fast)
                 g_deko3dStats.fastCompiles++;
             g_deko3dStats.shaderCompileNs += armTicksToNs(armGetSystemTick()) - t0;
@@ -2477,6 +2488,40 @@ namespace plume {
             g_deko3dStats.compileBackgroundWaits++;
         }
         return job.ok;
+    }
+
+    bool Deko3DDevice::compileRawCompute(const std::string &glsl, std::vector<uint8_t> &dksh, std::string &log, bool throttle) {
+        CompileJob job;
+        job.stage = DkStage_Compute;
+        job.source = &glsl;
+        job.dksh = &dksh;
+        job.log = &log;
+        job.rawCompute = true;
+        job.drawWaits = false;
+        job.urgent = !throttle;  // menu open -> skip background rest; gameplay -> obey rest & yield to draw-blocking jobs
+        {
+            std::lock_guard<std::mutex> lock(compileMutex);
+            if (compileStop) {
+                log = "deko3d compile thread stopped";
+                return false;
+            }
+            // Queue after draw-blocking jobs and before async background jobs.
+            auto at = std::find_if(compileQueue.begin(), compileQueue.end(), [](const CompileJob *j) { return j->async; });
+            compileQueue.insert(at, &job);
+        }
+        compileWake.notify_one();
+        std::unique_lock<std::mutex> lock(compileMutex);
+        compileDone.wait(lock, [&] { return job.done || compileStop; });
+        return job.done && job.ok;
+    }
+
+    bool Deko3DCompileCompute(const std::string &glsl, std::vector<uint8_t> &dksh, std::string &log, bool throttle) {
+        Deko3DDevice *d = g_imageDevice;
+        if (!d) {
+            log = "deko3d device not initialized";
+            return false;
+        }
+        return d->compileRawCompute(glsl, dksh, log, throttle);
     }
 
     // banjo-nx (2026-10-21, asyncVariants): a background compile done (uam thread): into the cache file and the device's

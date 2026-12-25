@@ -854,6 +854,7 @@ namespace plume {
             bool async = false;
             bool cached = false;  // banjo-nx (2026-10-23): read from the cache file, not compiled (asyncCacheReads)
             bool drawWaits = false;  // banjo-nx (2026-10-23): blocking, and the waiting thread draws (the game stops)
+            bool rawCompute = false;  // LSFG: raw GLSL compute shader compile (stock uam flags, no variant log)
             // banjo-nx (2026-11-20): blocking, for a pipeline its draws badly need (Deko3DSetUrgentVariants: Renut's
             // fetch-specialised pipelines, built on the prebuild thread while the draws use the generic one): no rest.
             bool urgent = false;
@@ -979,6 +980,7 @@ namespace plume {
         // Queues the request once (false: a background thread's, and their cap reached). compileMutex not held.
         bool queueAsync(const Deko3DVariantRequest &request, bool background, bool cached = false);
         bool compile(DkStage stage, const std::string &source, std::vector<uint8_t> &dksh, std::string &log);
+        bool compileRawCompute(const std::string &glsl, std::vector<uint8_t> &dksh, std::string &log, bool throttle);
         void finishAsync(CompileJob *job);
         // banjo-nx (2026-10-21): Deko3DRefreshPipeline's work; true while a stage still waits.
         bool refreshPipeline(Deko3DGraphicsPipeline *p, bool &changed);
@@ -1453,6 +1455,9 @@ namespace plume {
         // attribute when a pipeline is made. Off: its bufferId is 16 (DkVtxAttribState.bufferId is 5 bits), a stream
         // deko3d never configures, as before.
         bool vtxSlotBound = false;
+        // LSFG (GUIDE_XBOX360_RENUT.md): uncompressed swapchain images and compute job queue sizing.
+        bool swapchainCompression = true;
+        uint32_t maxComputeJobs = 0;
     };
     // sasrt-nx (2026-11-08, Deko3DOptions::dataOnlyInvalidate): plume's own invalidate bit, above deko3d's flags.
     constexpr uint32_t Deko3DDataInvalidate = 1u << 30;
@@ -1477,4 +1482,6 @@ namespace plume {
     // preciseStencilWrite dropped (the old rule marked them), since the start.
     extern std::atomic<uint64_t> g_deko3dPreciseStencilSaved;
     inline const Deko3DOptions &Deko3DGetOptions() { return g_deko3dOptions; }
+    // LSFG (GUIDE_XBOX360_RENUT.md): compile raw GLSL compute shader on plume_deko3d's single uam thread.
+    bool Deko3DCompileCompute(const std::string &glsl, std::vector<uint8_t> &dksh, std::string &log, bool throttle);
 };

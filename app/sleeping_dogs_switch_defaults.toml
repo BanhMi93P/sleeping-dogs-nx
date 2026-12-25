@@ -110,3 +110,5 @@ banjo_renut_diag_gpu_shaders = false
 sasrt_gpu_diag_profile_vs = false
 sasrt_deko3d_diag_barriers = false
 banjo_deko3d_log_misses = false
+ssasr_present_uncompressed = true
+renut_lsfg_compute_jobs = 512

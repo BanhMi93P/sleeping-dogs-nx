@@ -496,5 +496,37 @@ void RegisterSleepingDogsMenuRows() {
             "required).");
     add_row("Handheld GPU Boost", "banjo_gpu_boost", true, false, on_off(), 0,
             "Nintendo Switch handheld GPU boost clock (* restart required).");
+#if defined(RENUT_LSFG)
+    add_row("Frame Generation (LSFG)", "renut_lsfg_mode", false, false,
+            {{"Off", "0", "0"},
+             {"30 -> 60 (x2)", "1", "1"},
+             {"25 -> 50 (x2)", "2", "2"},
+             {"20 -> 40 (x2)", "3", "3"}},
+            0,
+            "LSFG frame generation (needs Lossless.dll & frame_cap Off or >= 40).");
+    add_row("LSFG Network", "renut_lsfg_performance", false, false,
+            {{"Performance", "true", "true"}, {"Quality", "false", "false"}}, 0,
+            "LSFG shader network: Performance is faster and recommended on Switch.");
+    add_row("LSFG Flow Scale", "renut_lsfg_flow", false, false,
+            {{"1/4 (Fastest)", "4", "4"},
+             {"1/2 (Balanced)", "2", "2"},
+             {"1/1 (Full)", "1", "1"}},
+            0,
+            "Optical flow resolution divisor (1/4 recommended for handheld clocks).");
+    add_row("LSFG Height (Handheld)", "renut_lsfg_height_handheld", false, false,
+            {{"360p", "360", "360"},
+             {"480p", "480", "480"},
+             {"540p (Rec.)", "540", "540"},
+             {"720p", "720", "720"}},
+            2,
+            "LSFG working height in handheld mode (540p recommended).");
+    add_row("LSFG Height (Docked)", "renut_lsfg_height_docked", false, false,
+            {{"540p", "540", "540"},
+             {"720p (Rec.)", "720", "720"},
+             {"900p", "900", "900"},
+             {"1080p", "1080", "1080"}},
+            1,
+            "LSFG working height in docked mode (720p recommended).");
+#endif
   });
 }

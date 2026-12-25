@@ -67,3 +67,8 @@ output/
 scratch/
 temp/
 **/.gradle/
+
+# LSFG runtime data/caches (never commit Lossless.dll or compiled DKSH caches)
+/lsfg/
+Lossless.dll
+lsfgdump/

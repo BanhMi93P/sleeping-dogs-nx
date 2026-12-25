@@ -4,6 +4,9 @@
 #include <rex/ui/keybinds.h>
 #include "imgui.h"
 #include "renut_engine/overlays/app_imgui.h"  // renut-ultimate (port 66)
+#if defined(RENUT_LSFG)
+#include "renut_engine/gpu/backend/lsfg_present.h"
+#endif
 #include <chrono>
 #include <memory>
 #include <vector>
@@ -80,6 +83,18 @@ public:
 
         for (auto& counter : fpsManager->counters) {
             float fps = counter->averageFps;
+            double realFps = 0.0;
+            bool lsfgActive = false;
+#if defined(RENUT_LSFG)
+            if (renut::gpu::lsfg_present::IsGenerating()) {
+                const double shown = renut::gpu::lsfg_present::ShownFps();
+                if (shown > 0.5) {
+                    fps = static_cast<float>(shown);
+                    realFps = renut::gpu::lsfg_present::RealFps();
+                    lsfgActive = true;
+                }
+            }
+#endif
             ImVec4 color;
             if (fps < 30.0f) color = ImVec4(1.0f, 0.15f, 0.15f, 1.0f);
             else if (fps < 60.0f) color = ImVec4(1.0f, 0.9f, 0.0f, 1.0f);
@@ -89,6 +104,8 @@ public:
             // Port 196 (S4ep1-nx's): "Shown" counts new images on the display; cpu and gpu only where a game hook
             // sets them.
             ImGui::TextColored(color, "%.0f FPS", fps);
+            if (lsfgActive)
+                ImGui::TextColored(ImVec4(0.4f, 0.9f, 1.0f, 1.0f), "LSFG (%.0f real)", realFps);
             if (cpuMS > 0.0) ImGui::TextColored(color,"cpu: %.1fms", cpuMS);
             if (gpuMS > 0.0) ImGui::TextColored(color,"gpu: %.1fms", gpuMS);
         }

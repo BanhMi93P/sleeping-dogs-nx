@@ -28,6 +28,9 @@
 #include "game_menu_fonts.h"
 #include "game_menu_text.h"  // blur-nx (2026-11-18): the menu's text in the Xbox 360's twelve languages
 #include "renut_engine/gpu/backend/gpu_profile.h"
+#if defined(RENUT_LSFG)
+#include "renut_engine/gpu/backend/lsfg_present.h"
+#endif
 
 #include <rex/system/flags.h>              // rex::system::EffectiveLanguage
 #include <rex/system/util/xdbf_utils.h>    // the game's own languages (its XDBF)  // blur-nx (2026-11-18): Dear ImGui's misc/fonts, embedded by CMake (app/CMakeLists.txt)
@@ -64,6 +67,8 @@ void BlurSetFrameCapLive(int fps);
 int BlurFrameCapNow();
 
 namespace blur {
+
+std::atomic<bool> g_renut_game_menu_open{false};
 
 // banjo-nx (2026-11-19): a game's own Settings rows (game_menu.h, SetGameMenuRows).
 static GameMenuRowsHook g_game_rows = nullptr;
@@ -670,6 +675,7 @@ GameMenuDialog::GameMenuDialog(rex::ui::ImGuiDrawer* drawer, std::filesystem::pa
 
 GameMenuDialog::~GameMenuDialog() {
   rex::ui::UnregisterBind("bind_game_menu");
+  g_renut_game_menu_open.store(false, std::memory_order_relaxed);
   if (state_ != State::kClosed)
     rex::ui::SetGameInputBlocked(false);
 }
@@ -693,6 +699,10 @@ void GameMenuDialog::Open() {
   }
   LoadValues();
   rex::ui::SetGameInputBlocked(true);
+  g_renut_game_menu_open.store(true, std::memory_order_relaxed);
+#if defined(RENUT_LSFG)
+  renut::gpu::lsfg_present::KickPrepareIfNeeded();
+#endif
   state_ = State::kOpening;
   scroll_to_row_ = true;
   REXLOG_INFO("game menu: open");
@@ -704,6 +714,7 @@ void GameMenuDialog::BeginClose() {
     if (s.apply_on_close && s.dirty)
       Apply(s);
   Save();
+  g_renut_game_menu_open.store(false, std::memory_order_relaxed);
   state_ = State::kClosing;
   REXLOG_INFO("game menu: closed");
 }
@@ -807,6 +818,10 @@ void GameMenuDialog::Apply(Setting& s) {
   }
   if (!rex::cvar::SetFlagByName(s.key, c.raw))
     REXLOG_WARN("game menu: {} = {} not taken", s.key, c.raw);
+#if defined(RENUT_LSFG)
+  if (s.key == "renut_lsfg_mode" || s.key == "renut_lsfg_performance")
+    renut::gpu::lsfg_present::KickPrepareIfNeeded();
+#endif
 #if REX_PLATFORM_SWITCH
   if (s.key.rfind("input_p", 0) == 0)
     rex::input::nx::RebuildButtonMaps();
@@ -1304,6 +1319,17 @@ void GameMenuDialog::DrawFooter(float height) {
   dl->AddLine(ImVec2(p.x - 4.0f, p.y + font * 0.2f), ImVec2(p.x + width + 4.0f, p.y + font * 0.2f), U32(kAccentDim), 2.0f);
   bool warning = false;
   const std::string* help = HelpOf(tab_, row_, settings_, controls_, &warning);
+#if defined(RENUT_LSFG)
+  std::string lsfg_status;
+  if (tab_ == kSettings && row_[0] < int(settings_.size()) &&
+      settings_[size_t(row_[0])].key.rfind("renut_lsfg_", 0) == 0) {
+    lsfg_status = renut::gpu::lsfg_present::StatusText();
+    warning = lsfg_status.find("Error") != std::string::npos ||
+              lsfg_status.find("Copy Lossless.dll") != std::string::npos ||
+              lsfg_status.find("requires frame_cap") != std::string::npos;
+    help = &lsfg_status;
+  }
+#endif
   if (help && !help->empty())
     dl->AddText(g_text_font, g_text_size, ImVec2(p.x + font * 0.3f, p.y + font * 0.45f),
                 U32(warning ? kWarn : kTextDim), help->c_str(), nullptr, width - font * 0.6f);

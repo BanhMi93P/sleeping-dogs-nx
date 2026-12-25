@@ -114,6 +114,14 @@ REXCVAR_DEFINE_STRING(s4ep2_prepare_shaders_list, "", "Banjo/Renut",
                       "progress screen; the rest still compile when first drawn. Empty: none, as before. Read at start")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+REXCVAR_DEFINE_BOOL(ssasr_present_uncompressed, true, "Renut",
+                    "deko3d: uncompressed swapchain images (required by LSFG 2D-engine blits on real Switch hardware)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_INT32(renut_lsfg_compute_jobs, 512, "Renut",
+                     "deko3d: maxConcurrentComputeJobs on the main queue (128-4096; 512 for LSFG's ~100 dispatches/frame)")
+    .range(128, 4096)
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
 #if defined(PLUME_DEKO3D)
 #include <plume_deko3d.h>
 #endif
@@ -817,6 +825,8 @@ void InstallShaderCache() {
   options.descriptorCache = REXCVAR_GET(lo_deko3d_descriptor_cache);                       // port 59
   options.relaxedDescriptorCounters = REXCVAR_GET(lo_deko3d_relaxed_descriptor_counters);  // port 59
   options.vtxStateChecked = REXCVAR_GET(asura_deko3d_vtx_state_dedupe);  // asura-nx
+  options.swapchainCompression = !REXCVAR_GET(ssasr_present_uncompressed);
+  options.maxComputeJobs = uint32_t(std::clamp<int32_t>(REXCVAR_GET(renut_lsfg_compute_jobs), 128, 4096));
   plume::Deko3DSetOptions(options);
   sasrt::gpu_round::ApplyPlume();  // sasrt-nx (2026-11-08): the GPU round's items in plume (preciseDepthResolve)
   // banjo-nx (2026-10-28, the console's OOM): a block that finds no room in the heap gets the spare command buffers'.

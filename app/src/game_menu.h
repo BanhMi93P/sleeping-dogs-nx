@@ -16,6 +16,7 @@
 //   the file is kept as it is.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -41,6 +42,8 @@ class ImmediateDrawer;
 }  // namespace rex
 
 namespace blur {
+
+extern std::atomic<bool> g_renut_game_menu_open;
 
 // The menu's fonts (the console's own shared font at two sizes, on the Switch); from the app's OnConfigureFonts.
 void AddGameMenuFonts(ImFontAtlas* atlas);

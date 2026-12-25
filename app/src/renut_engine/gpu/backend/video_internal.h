@@ -62,5 +62,8 @@ std::unique_ptr<plume::RenderDescriptorSet> CreateTargetReadbackSet(VideoState &
 // Right after the current list begins / before it ends: its GPU timestamps.
 void BeginListTiming(VideoState &s);
 void EndListTiming(VideoState &s, bool last_in_frame);
+#if defined(RENUT_LSFG)
+void ShutdownLsfgPresent();
+#endif
 
 } // namespace renut::gpu::detail

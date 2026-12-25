@@ -32,6 +32,10 @@ this repository (`app/`, `tools/`, `docs/`) is GPL-3.0 (`LICENSE`).
 - **reblue-XenosRecomp** (`app/thirdparty/reblue-XenosRecomp`): MIT, with its own third-party folder (zstd, xxHash,
   smol-v, DXC) under their licences.
 - **Dear ImGui** (`app/thirdparty/imgui`, the PC build's overlay): MIT.
+- **lsfg-deko3d** (`app/thirdparty/lsfg-deko3d`, by PalindromicBreadLoaf): GPL-3.0-or-later (frame generation graph, cache format, and binding layer for deko3d).
+- **SPIRV-Cross** (`app/thirdparty/spirv-cross`, by KhronosGroup): Apache-2.0 / MIT (SPIR-V to GLSL 450 translator for LSFG compute shaders).
+- **blacklight_reswitch** (by lemasterxar5) / **renut_nx_ultimate_base**: GPL-3.0 (runtime `lsfg_present` integration for ReXGlue/reNut + deko3d).
+- **StevensND/nfsmw-nx**: GPL-3.0-or-later (DXBC -> SPIR-V translation, `lsfg_order.h` wave scheduler, and on-Switch LSFG shader preparer).
 - **The game menu's fonts** (Dear ImGui's `misc/fonts`, embedded in the build by `app/CMakeLists.txt`): ProggyTiny by
   Tristan Grimmer (free, its licence: MIT-style); Roboto by Christian Robertson (Apache License 2.0); Karla by Jonathan
   Pinhorn (SIL Open Font License 1.1); Cousine by Steve Matteson (Apache License 2.0). The default ("System") is the

@@ -33,6 +33,7 @@ REXCVAR_DEFINE_STRING(frame_cap, "Off", "SleepingDogs/Performance",
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 static std::atomic<int> g_frame_cap_live{-1};
+std::atomic<int> g_renut_lsfg_hold_fps{0};
 void BlurSetFrameCapLive(int fps) { g_frame_cap_live.store(fps < 0 ? 0 : fps, std::memory_order_relaxed); }
 int BlurFrameCapNow() {
   const int live = g_frame_cap_live.load(std::memory_order_relaxed);
@@ -49,7 +50,11 @@ void renutFrameLimit() {
     return v.empty() || v == "Off" ? 0 : std::atoi(v.c_str());
   }();
   const int live = g_frame_cap_live.load(std::memory_order_relaxed);
-  const int fps = live >= 0 ? live : configured;
+  int fps = live >= 0 ? live : configured;
+  if (const int held = g_renut_lsfg_hold_fps.load(std::memory_order_relaxed);
+      held > 0 && (fps <= 0 || fps > held)) {
+    fps = held;
+  }
   if (fps <= 0) {
     static const bool pacing = banjo::display_sync::FramePacingOn();
     if (pacing)

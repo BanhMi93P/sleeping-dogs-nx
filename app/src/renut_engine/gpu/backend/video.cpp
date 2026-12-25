@@ -1278,6 +1278,9 @@ void Video::BeginShutdown() {
   std::lock_guard lock(s.mutex);
   if (s.queue)
     detail::WaitAllSubmitted(s);
+#if defined(RENUT_LSFG)
+  detail::ShutdownLsfgPresent();
+#endif
   banjo::renut_gpu::BeforeDeviceDestroyed();  // banjo-nx: the pipeline cache's last save
 }
 

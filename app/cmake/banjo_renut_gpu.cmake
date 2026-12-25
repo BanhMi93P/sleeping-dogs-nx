@@ -148,6 +148,55 @@ endif()
 if(REXGLUE_PLATFORM_SWITCH AND NOT REXGLUE_SWITCH_NVK)
     target_compile_definitions(banjo_renut_gpu PRIVATE BANJO_SWITCH_NO_VULKAN=1)
 endif()
+if(REXGLUE_PLATFORM_SWITCH)
+    # LSFG frame generation (lsfg-deko3d + spirv-cross, GUIDE_XBOX360_RENUT.md).
+    # Reuses plume_deko3d's existing uamlib / uam_local.o via plume::Deko3DCompileCompute.
+    set(LSFG_DEKO3D_DIR "${CMAKE_SOURCE_DIR}/thirdparty/lsfg-deko3d")
+    set(SPIRV_CROSS_LSFG_DIR "${CMAKE_SOURCE_DIR}/thirdparty/spirv-cross")
+    add_library(lsfg_deko3d STATIC
+        "${LSFG_DEKO3D_DIR}/src/binding.cpp"
+        "${LSFG_DEKO3D_DIR}/src/cache_format.cpp"
+        "${LSFG_DEKO3D_DIR}/src/cache_load.cpp"
+        "${LSFG_DEKO3D_DIR}/src/cache_store.cpp"
+        "${LSFG_DEKO3D_DIR}/src/dksh.cpp"
+        "${LSFG_DEKO3D_DIR}/src/error.cpp"
+        "${LSFG_DEKO3D_DIR}/src/image_graph.cpp"
+        "${LSFG_DEKO3D_DIR}/src/layout.cpp"
+        "${LSFG_DEKO3D_DIR}/src/pe_resources.cpp"
+        "${LSFG_DEKO3D_DIR}/src/schedule.cpp"
+        "${LSFG_DEKO3D_DIR}/src/sha256.cpp"
+        "${LSFG_DEKO3D_DIR}/src/shader_set.cpp"
+        "${LSFG_DEKO3D_DIR}/src/spirv_module.cpp")
+    target_include_directories(lsfg_deko3d PUBLIC "${LSFG_DEKO3D_DIR}/include")
+    target_compile_features(lsfg_deko3d PUBLIC cxx_std_20)
+    target_compile_options(lsfg_deko3d PRIVATE -O2 -fno-rtti)
+
+    add_library(spirv_cross_lsfg STATIC
+        "${SPIRV_CROSS_LSFG_DIR}/spirv_cross.cpp"
+        "${SPIRV_CROSS_LSFG_DIR}/spirv_parser.cpp"
+        "${SPIRV_CROSS_LSFG_DIR}/spirv_cross_parsed_ir.cpp"
+        "${SPIRV_CROSS_LSFG_DIR}/spirv_cfg.cpp"
+        "${SPIRV_CROSS_LSFG_DIR}/spirv_glsl.cpp")
+    target_include_directories(spirv_cross_lsfg PUBLIC "${SPIRV_CROSS_LSFG_DIR}")
+    target_compile_features(spirv_cross_lsfg PRIVATE cxx_std_17)
+    target_compile_options(spirv_cross_lsfg PRIVATE -O2 -fexceptions)
+
+    set(_lsfg_sources
+        "${CMAKE_SOURCE_DIR}/src/renut_engine/gpu/backend/lsfg_present.cpp"
+        "${CMAKE_SOURCE_DIR}/src/renut_engine/gpu/backend/lsfg_dxbc.cpp"
+        "${CMAKE_SOURCE_DIR}/src/renut_engine/gpu/backend/lsfg_translate.cpp"
+        "${CMAKE_SOURCE_DIR}/src/renut_engine/gpu/backend/lsfg_prepare_renut.cpp")
+    target_sources(banjo_renut_gpu PRIVATE ${_lsfg_sources})
+    set_source_files_properties(${_lsfg_sources} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    set_property(SOURCE
+        "${CMAKE_SOURCE_DIR}/src/renut_engine/gpu/backend/lsfg_translate.cpp"
+        "${CMAKE_SOURCE_DIR}/src/renut_engine/gpu/backend/lsfg_present.cpp"
+        TARGET_DIRECTORY banjo_renut_gpu APPEND PROPERTY COMPILE_OPTIONS "-fexceptions")
+    target_compile_definitions(banjo_renut_gpu PRIVATE RENUT_LSFG=1)
+    target_compile_definitions(renut PRIVATE RENUT_LSFG=1)
+    target_link_libraries(banjo_renut_gpu PRIVATE lsfg_deko3d spirv_cross_lsfg)
+    target_link_libraries(renut PRIVATE lsfg_deko3d spirv_cross_lsfg)
+endif()
 target_link_libraries(renut PRIVATE banjo_renut_gpu)
 target_compile_definitions(renut PRIVATE BANJO_RENUT_RENDERER=1)
 # Register Renut's D3D hooks mapped to Sleeping Dogs' XDK 2.0.21076.16384 addresses.
